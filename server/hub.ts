@@ -1,0 +1,146 @@
+import { WebSocketServer, WebSocket } from 'ws'
+import { createClient } from 'redis'
+import type { Server } from 'node:http'
+import type { Query } from './db.ts'
+import { snapshot } from './db.ts'
+import { randomUUID } from 'node:crypto'
+
+export async function hub(server: Server, q: Query, redisUrl?: string) {
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 })
+  const listeners = new Set<(event: any, text: string) => void>()
+  const redis = redisUrl ? createClient({ url: redisUrl }) : null,
+    sub = redis?.duplicate()
+  const emit = (event: any, text = JSON.stringify(event)) => {
+    for (const send of listeners) send(event, text)
+  }
+  const channel = 'krikbuzz:demo'
+  for (const client of [redis, sub])
+    if (client) {
+      client.on('error', () => console.warn('Redis unavailable'))
+      await client.connect()
+    }
+  if (sub) {
+    await sub.subscribe(channel, (text) => emit(JSON.parse(text), text))
+    sub.on('reconnecting', () => {
+      for (const ws of wss.clients) ws.close(1012)
+    })
+  }
+  const publish = (event: any) => {
+    if (redis) return redis.publish(channel, JSON.stringify(event))
+    emit(event)
+  }
+  // In-process sliding window, or the same window implemented atomically across hubs.
+  const limits = new Map<string, number[]>()
+  async function allow(key: string, max: number, window: number) {
+    const now = Date.now()
+    if (redis)
+      return Boolean(
+        await redis.eval(
+          `
+   redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[1])
+   if redis.call('ZCARD',KEYS[1])>=tonumber(ARGV[2]) then return 0 end
+   redis.call('ZADD',KEYS[1],ARGV[3],ARGV[4])
+   redis.call('PEXPIRE',KEYS[1],ARGV[5])
+   return 1`,
+          {
+            keys: ['krikbuzz:' + key],
+            arguments: [String(now - window), String(max), String(now), randomUUID(), String(window)],
+          },
+        ),
+      )
+    const times = (limits.get(key) || []).filter((t) => t > now - window)
+    if (times.length >= max) return false
+    limits.set(key, [...times, now])
+    return true
+  }
+  const alive = new WeakSet<WebSocket>()
+  const ping = setInterval(() => {
+    for (const [key, v] of limits) if (v.at(-1)! < Date.now() - 60000) limits.delete(key)
+    for (const ws of wss.clients) {
+      if (!alive.has(ws)) {
+        ws.terminate()
+        continue
+      }
+      alive.delete(ws)
+      ws.ping()
+    }
+  }, 25000)
+  server.on('upgrade', (req, socket, head) => {
+    const u = new URL(req.url || '/', 'http://local')
+    const since = u.searchParams.get('since')
+    if (
+      u.pathname !== '/ws' ||
+      u.searchParams.get('matchId') !== 'demo' ||
+      (since !== null && (!/^\d+$/.test(since) || !Number.isSafeInteger(+since)))
+    )
+      return socket.destroy()
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      alive.add(ws)
+      ws.on('pong', () => alive.add(ws))
+      ws.on('error', () => ws.terminate())
+      let last = Number(since),
+        buffering = true
+      const queue: [any, string][] = []
+      const send = (event: any, text: string) => {
+        if (ws.readyState !== WebSocket.OPEN) return
+        if (ws.bufferedAmount > 1024 * 1024) {
+          ws.close(1013)
+          return
+        }
+        if (event.type === 'ball') {
+          if (event.seq <= last) return
+          if (last && event.seq !== last + 1) {
+            ws.close(1012)
+            return
+          }
+          last = event.seq
+        }
+        ws.send(text)
+      }
+      const receive = (event: any, text: string) => {
+        if (buffering) queue.push([event, text])
+        else send(event, text)
+      }
+      listeners.add(receive)
+      ws.on('close', () => listeners.delete(receive))
+      // Subscribe first, pin a watermark, then drain persisted history in bounded chunks.
+      async function catchUp() {
+        const state = await snapshot(q)
+        if (since === null) last = Math.max(0, state.seq - 12)
+        if (last > state.seq) {
+          ws.close(1008, 'Invalid cursor')
+          return
+        }
+        while (last < state.seq && ws.readyState === WebSocket.OPEN) {
+          const rows = await q(
+            'SELECT ball FROM balls WHERE seq>$1 AND seq<=$2 ORDER BY seq LIMIT 256',
+            [last, state.seq],
+          )
+          if (!rows.length) {
+            ws.close(1012)
+            return
+          }
+          for (const { ball } of rows) send(ball, JSON.stringify(ball))
+          while (ws.bufferedAmount > 256000 && ws.readyState === WebSocket.OPEN)
+            await new Promise((r) => setTimeout(r, 10))
+        }
+        ws.send(JSON.stringify({ type: 'snapshot', state }))
+        for (const item of queue) send(...item)
+        queue.length = 0
+        buffering = false
+      }
+      catchUp().catch(() => ws.close(1011))
+    })
+  })
+  return {
+    publish,
+    allow,
+    close: async () => {
+      clearInterval(ping)
+      for (const ws of wss.clients) ws.close(1012)
+      wss.close()
+      sub?.destroy()
+      redis?.destroy()
+    },
+  }
+}
