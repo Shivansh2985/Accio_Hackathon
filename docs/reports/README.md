@@ -9,11 +9,13 @@ Local verification on macOS arm64 using Node 24.1, Chrome, PGlite, PostgreSQL an
 | [02 · Admin panel and scoring workflow](PHASE_02_VERIFICATION_REPORT.md) | PASSED |
 | [03 · Backend and data model](PHASE_03_VERIFICATION_REPORT.md) | PASSED |
 | [04 · Realtime integration](PHASE_04_VERIFICATION_REPORT.md) | PASSED |
-| [05 · AI commentary](PHASE_05_VERIFICATION_REPORT.md) | PARTIALLY PASSED |
+| [05 · AI commentary](PHASE_05_VERIFICATION_REPORT.md) | PASSED |
 | [06 · Match and platform analytics](PHASE_06_VERIFICATION_REPORT.md) | PASSED |
 | [07 · PWA and optimization](PHASE_07_VERIFICATION_REPORT.md) | PARTIALLY PASSED |
 | [08 · Testing and security](PHASE_08_VERIFICATION_REPORT.md) | PASSED |
 | [09 · Local release package](PHASE_09_VERIFICATION_REPORT.md) | PARTIALLY PASSED |
+
+See the [workspace upgrades, screenshots and live Gemini result](WORKSPACE_UPGRADE.md).
 
 ## Reproduce locally
 

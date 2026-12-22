@@ -1,0 +1,320 @@
+.bannerChoices,
+.teamPick,
+.squad,
+.playerPick {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.bannerChoices {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 12px;
+}
+.platform .bannerChoices button:not(.primary, .close, .number) {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  min-width: 0;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+}
+.platform .bannerChoices button[aria-pressed='true']:not(.primary) {
+  border-color: var(--green);
+  background: var(--tintGreen);
+  color: var(--green);
+}
+.bannerChoices img {
+  width: 100%;
+  aspect-ratio: 2.55;
+  object-fit: cover;
+  display: block;
+}
+.bannerChoices span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 9px;
+  font-size: 13px;
+}
+.bannerPreview {
+  border-radius: 14px;
+  color: white;
+  padding: 40px 20px;
+  background-size: cover;
+  background-position: center;
+}
+.squadGrid {
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.squadGrid > .form {
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+}
+.squad,
+.playerPick {
+  align-content: start;
+}
+.squad .heading {
+  margin: 8px 0;
+}
+.squad .playerSearch {
+  position: relative;
+}
+.playerSearch svg {
+  position: absolute;
+  left: 10px;
+  top: 13px;
+}
+.squad .playerSearch input {
+  padding-left: 32px;
+  width: 100%;
+}
+.filters,
+.quickPicks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+.platform :is(.filters, .quickPicks) button:not(.primary, .close, .number),
+.quickPicks button {
+  font-size: 12px;
+  min-height: 34px;
+  padding: 6px 9px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+}
+.quickPicks button[aria-pressed='true'] {
+  background: #102546;
+  color: var(--lime);
+}
+.rosterList {
+  max-height: 380px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.rosterList > div {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  gap: 4px;
+}
+.platform .rosterList button:not(.primary, .close, .number) {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  text-align: left;
+  white-space: normal;
+  border: 0;
+  padding: 10px 5px;
+  min-width: 0;
+}
+.rosterList span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.rosterList b {
+  border-radius: 8px;
+  min-width: 29px;
+  padding: 6px 3px;
+  font-size: 12px;
+  background: var(--tintGreen);
+  color: var(--green);
+  text-align: center;
+}
+.reserve b {
+  background: var(--shade);
+  color: var(--sub);
+}
+.rosterList small {
+  display: block;
+  font-weight: 500;
+  font-size: 12px;
+  margin-top: 2px;
+}
+.rosterList button[aria-pressed='true'] small {
+  color: #ddd;
+}
+.rosterList select {
+  width: 115px;
+  font-size: 12px;
+  padding: 6px;
+}
+.playerPick input,
+.playerPick select,
+.teamPick input,
+.teamPick select {
+  width: 100%;
+  min-width: 0;
+}
+.playerPick {
+  padding: 10px;
+  background: var(--shade);
+  border-radius: 12px;
+}
+[data-scenery='on'] [data-banner='sunset'] {
+  --scenery: url('/banners/sunset.jpg');
+}
+[data-scenery='on'] [data-banner='seam'] {
+  --scenery: url('/banners/seam.jpg');
+}
+[data-scenery='on'] [data-banner='violet'] {
+  --scenery: url('/banners/violet.jpg');
+}
+[data-scenery='on'] .fixture[data-banner='stadium'] {
+  --scenery: url('/banners/stadium-small.jpg');
+}
+[data-scenery='on'] .fixture[data-banner='sunset'] {
+  --scenery: url('/banners/sunset-small.jpg');
+}
+[data-scenery='on'] .fixture[data-banner='seam'] {
+  --scenery: url('/banners/seam-small.jpg');
+}
+[data-scenery='on'] .fixture[data-banner='violet'] {
+  --scenery: url('/banners/violet-small.jpg');
+}
+.fixture.spotlight .state:not(.live) {
+  color: #12263e;
+  background: #d9ecff;
+}
+.hosted .matchScore {
+  background:
+    linear-gradient(90deg, #07182ff2, #07182f8c),
+    var(--scenery, none) center/cover #0a1c39;
+}
+.matchBurst {
+  pointer-events: none;
+  user-select: none;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  z-index: 20;
+  contain: strict;
+  animation: burstFade 1050ms ease-out both;
+}
+.matchBurst::before,
+.matchBurst::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 35% 72% at -10% 76%, var(--c1), transparent),
+    radial-gradient(ellipse 38% 74% at 112% 60%, var(--c2), transparent),
+    radial-gradient(ellipse 88% 22% at 60% 107%, var(--c1), transparent);
+  animation: burstWash 950ms ease-out both;
+}
+.matchBurst::after {
+  transform: rotate(180deg);
+  animation: none;
+  opacity: 0.28;
+}
+.spray {
+  position: absolute;
+  bottom: 3%;
+  inset-inline: 0;
+}
+.spray1 {
+  transform: scaleX(-1);
+  bottom: 10%;
+}
+.spray i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  height: 14px;
+  border-radius: 5px;
+  animation: toss 900ms var(--delay) cubic-bezier(0.14, 0.68, 0.32, 1) both;
+}
+.spray i:nth-child(3n) {
+  height: 6px;
+  border-radius: 50%;
+  box-shadow:
+    5px 16px 0 var(--c1),
+    -9px 7px 0 var(--c2);
+}
+.spray i:nth-child(4n) {
+  height: 32px;
+  width: 4px;
+}
+@keyframes burstFade {
+  0% {
+    opacity: 0;
+  }
+  14%,
+  48% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes burstWash {
+  from {
+    transform: translateY(28%);
+  }
+  to {
+    transform: translateY(-10%);
+    opacity: 0.25;
+  }
+}
+@keyframes toss {
+  from {
+    transform: translate(-10px, 12px) scale(0.4);
+  }
+  to {
+    transform: translate(var(--dx), var(--dy)) rotate(var(--turn)) scale(0.75);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .matchBurst {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .bannerChoices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .squadGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .squadGrid > .form {
+    padding: 12px;
+  }
+  .rosterList {
+    max-height: 300px;
+  }
+  .bannerChoices span {
+    font-size: 12px;
+  }
+}
+
+.platform .keypad.picking {
+  position: static;
+}
+@media (min-width: 741px) {
+  .report .compactCols button:not(.number, .primary, .close) {
+    min-width: 20px;
+  }
+  .report .compactCols {
+    gap: 3px;
+  }
+}
+.report .rank strong {
+  flex-shrink: 0;
+}
+.report .rank a:hover {
+  text-decoration: underline;
+}
+.fixture.spotlight {
+  background:
+    linear-gradient(90deg, #071932ea, #0a204472),
+    linear-gradient(0deg, #071932c9, transparent),
+    var(--scenery, none) center/cover #091a37;
+}

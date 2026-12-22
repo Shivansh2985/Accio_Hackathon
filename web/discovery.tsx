@@ -1,3 +1,4 @@
+import { bannerFor } from '../shared/host'
 import { useEffect, useState } from 'react'
 import { CalendarDays, ChevronRight, MapPin, Radio, Search, Star, WifiOff } from 'lucide-react'
 import { api, read, save } from './data'
@@ -199,7 +200,8 @@ export function Home() {
       <div className="fixtures">
         {rows.map((m) => (
           <a
-            className={'panel fixture' + (m.id === 'demo' ? ' spotlight' : '')}
+            data-banner={bannerFor(m.id, m.banner)}
+            className={'panel fixture' + (m.sample || m.banner ? ' spotlight' : '')}
             key={m.id}
             href={matchLink(m.id)}
           >

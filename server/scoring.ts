@@ -1,6 +1,9 @@
 import { z } from 'zod'
 import {
   formats,
+  banners,
+  roles,
+  sortedPlayers,
   dismissals,
   operations,
   type Setup,
@@ -13,6 +16,10 @@ import {
 import { rate, overs } from '../shared/game.ts'
 const word = z.string().trim().min(1).max(48)
 const small = z.number().int().min(0).max(99)
+const playerRoles = z
+  .record(word, z.enum(roles))
+  .refine((x) => Object.keys(x).length <= 30, 'Too many player roles.')
+  .optional()
 export const team = z
   .object({
     name: word,
@@ -20,10 +27,12 @@ export const team = z
       .string()
       .trim()
       .regex(/^[A-Z0-9]{2,5}$/),
+    roles: playerRoles,
     players: z.array(word).min(2).max(30),
   })
   .refine((t) => new Set(t.players).size === t.players.length)
 export const setup = z.object({
+  banner: z.enum(banners).optional(),
   title: z.string().trim().max(100),
   venue: z.string().trim().max(100),
   date: z.string().max(40),
@@ -33,9 +42,10 @@ export const setup = z.object({
   teams: z
     .array(
       z.object({
-        name: z.string().max(48),
-        code: z.string().max(5),
-        players: z.array(z.string().max(48)).max(30),
+        roles: playerRoles,
+        name: z.string().trim().max(48),
+        code: z.string().trim().toUpperCase().max(5),
+        players: z.array(z.string().trim().max(48)).max(30),
       }),
     )
     .length(2),
@@ -57,6 +67,7 @@ export const command = z
     extra: z.enum(['wd', 'nb', 'b', 'lb']).optional(),
     extras: small.optional(),
     out: z.enum(dismissals).optional(),
+    fielder: word.optional(),
     nonStriker: z.boolean().optional(),
     note: z.string().trim().max(300).optional(),
     amount: z.number().int().positive().max(9999).optional(),
@@ -78,11 +89,17 @@ export function validate(c: Setup) {
     'Complete the match details.',
   )
   for (const t of c.teams) {
+    requireRule(/^[A-Z0-9]{2,5}$/.test(t.code), 'Use 2–5 letters or numbers for the team code.')
+    requireRule(
+      new Set(t.players.map((n) => n.toLowerCase())).size === t.players.length,
+      'Each player needs a distinct name in ' + t.name + '.',
+    )
     team.parse(t)
     requireRule(t.players.length >= c.size, 'Complete the playing sides.')
   }
   requireRule(
-    c.teams[0].code !== c.teams[1].code && c.teams[0].name !== c.teams[1].name,
+    c.teams[0].code !== c.teams[1].code &&
+      c.teams[0].name.toLowerCase() !== c.teams[1].name.toLowerCase(),
     'Teams need distinct names and codes.',
   )
   requireRule(
@@ -121,7 +138,7 @@ function begin(b: Board, c: Setup, side: number, target = 0, superOver = false) 
     target,
     striker: opening ? c.openers[0] : squad[0],
     partner: opening ? c.openers[1] : squad[1],
-    bowler: opening ? c.bowler : b.squads[1 - side][0],
+    bowler: opening ? c.bowler : sortedPlayers(c.teams[1 - side], b.squads[1 - side], 'Bowler')[0],
     prev: '',
     charged: 0,
     free: false,
@@ -180,12 +197,14 @@ export function describe(d: Delivery, c: Setup, side: number) {
   if (x.note) return x.note
   const extra = x.extra ? { wd: 'wide', nb: 'no-ball', b: 'bye', lb: 'leg bye' }[x.extra] : ''
   const dismissed = x.nonStriker ? d.partner : d.striker
+  const dismissal =
+    x.out + (x.fielder ? (x.out === 'run out' ? ' (' + x.fielder + ')' : ' by ' + x.fielder) : '')
   if (c.language === 'hi')
-    return [x.out ? dismissed + ' · ' + x.out : '', extra, d.runs + ' रन', d.total + '/' + d.lost]
+    return [x.out ? dismissed + ' · ' + dismissal : '', extra, d.runs + ' रन', d.total + '/' + d.lost]
       .filter(Boolean)
       .join(' · ')
   const prefix = x.out
-    ? dismissed + ' — ' + x.out + '. '
+    ? dismissed + ' — ' + dismissal + '. '
     : !extra && !x.overthrows && x.bat === 6
       ? 'Six! '
       : !extra && !x.overthrows && x.bat === 4
@@ -202,6 +221,16 @@ export function describe(d: Delivery, c: Setup, side: number) {
 export function applyEvent(b: Board, c: Setup, e: Entry) {
   const x = e.cmd,
     k = x.kind
+  const p = b.periods.at(-1)
+  if (x.fielder)
+    requireRule(
+      k === 'ball' &&
+        !!x.out &&
+        ['caught', 'run out', 'stumped'].includes(x.out) &&
+        p &&
+        b.squads[1 - p.team].includes(x.fielder),
+      'Select a current fielder for a catch, stumping or run-out.',
+    )
   if (k === 'start') {
     requireRule(b.status === 'upcoming', 'Already started.')
     begin(b, c, c.first)
@@ -212,7 +241,6 @@ export function applyEvent(b: Board, c: Setup, e: Entry) {
     begin(b, c, b.periods.at(-1)!.team, 0, true)
     return
   }
-  const p = b.periods.at(-1)
   requireRule(p && (b.status === 'live' || b.status === 'paused'), 'Match is not live.')
   if (k === 'resume') {
     requireRule(b.status === 'paused', 'Play is already live.')
@@ -394,7 +422,7 @@ export function applyEvent(b: Board, c: Setup, e: Entry) {
   if (o.streak === 3 && credited) d.moment = 'Hat-trick'
   if (x.out) {
     requireRule(!(p.target && p.runs >= p.target), 'Target reached before this dismissal.')
-    batter(p, who).out = x.out
+    batter(p, who).out = x.out + (x.fielder ? ' (' + x.fielder + ')' : '')
     if (x.out !== 'retired hurt') p.lost++
     if (x.nonStriker) p.partner = ''
     else p.striker = ''

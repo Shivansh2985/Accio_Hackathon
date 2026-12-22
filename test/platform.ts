@@ -41,7 +41,7 @@ try {
   await page.waitForTimeout(700)
   await shot(page, 'home')
   console.log('Chrome local 390x840 first view', await page.evaluate(() => (window as any).metrics))
-  await page.locator('.spotlight').click()
+  await page.locator('.fixture[href="#/match/demo"]').click()
   await page.getByRole('button', { name: 'Scorecard', exact: true }).click()
   await page.getByText('Statistics', { exact: true }).click()
   await page.locator('.plot').first().waitFor()
@@ -73,6 +73,7 @@ try {
   await page.locator('.wizard select').first().selectOption('Gully')
   await page.getByText('Continue', { exact: true }).click()
   for (const i of [0, 1]) {
+    await page.locator('.squadGrid summary').nth(i).click()
     await field('Team name')
       .nth(i)
       .fill(i ? 'South' : 'North')

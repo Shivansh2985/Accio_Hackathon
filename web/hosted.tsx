@@ -1,3 +1,5 @@
+import { Burst } from './burst'
+import { bannerFor } from '../shared/host'
 import { useEffect, useState, useRef } from 'react'
 import { ArrowUp, Radio } from 'lucide-react'
 import {
@@ -293,8 +295,9 @@ export default function Hosted({ id }: { id: string }) {
   const tabs = ['Live', 'Scorecard', 'Overs', 'Partnerships', 'Statistics', 'Playing XI', 'Match info']
   return (
     <main className="wrap hosted">
+      {animated && outcome && <Burst key={fixture.version} kind={was ? 'innings' : outcome} />}
       <div className="pinned">
-        <section className="matchScore">
+        <section className="matchScore" data-banner={bannerFor(id, c.banner)}>
           <div className="eyebrow">
             <b className={'state ' + (online ? b.status : '')}>
               {online ? b.status : 'Offline · saved'}

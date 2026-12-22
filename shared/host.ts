@@ -34,6 +34,7 @@ export type Command = {
   extras?: number
   out?: (typeof dismissals)[number]
   nonStriker?: boolean
+  fielder?: string
   note?: string
   amount?: number
   striker?: string
@@ -44,8 +45,38 @@ export type Command = {
   overthrows?: number
   ends?: number
 }
-export type Team = { name: string; code: string; players: string[] }
+export const roles = ['Batter', 'Bowler', 'Allrounder', 'Keeper'] as const
+export type PlayerRole = (typeof roles)[number]
+export type Team = { name: string; code: string; players: string[]; roles?: Record<string, PlayerRole> }
+export const banners = ['stadium', 'sunset', 'seam', 'violet'] as const
+export type BannerId = (typeof banners)[number]
+export const bannerLabels: Record<BannerId, string> = {
+  stadium: 'Floodlights',
+  sunset: 'Golden hour',
+  seam: 'Red ball',
+  violet: 'Night strike',
+}
+export function bannerFor(id: string, chosen?: BannerId): BannerId {
+  return (
+    chosen ??
+    (
+      {
+        'sample-1': 'sunset',
+        'sample-2': 'seam',
+        'sample-3': 'violet',
+        'sample-4': 'seam',
+        'sample-5': 'sunset',
+      } as Record<string, BannerId>
+    )[id] ??
+    'stadium'
+  )
+}
+export function sortedPlayers(t: Team, names: string[], first: PlayerRole) {
+  const rank = (x: string) => (t.roles?.[x] === first ? 0 : t.roles?.[x] === 'Allrounder' ? 1 : 2)
+  return names.slice().sort((a, b) => rank(a) - rank(b))
+}
 export type Setup = {
+  banner?: BannerId
   title: string
   tournament: string
   venue: string
@@ -160,6 +191,7 @@ export type Fixture = {
   draft?: boolean
 }
 export type Listing = {
+  banner?: BannerId
   id: string
   title: string
   format: string
@@ -192,6 +224,7 @@ export function listing(f: Fixture): Listing {
     version,
     sample,
     title: c.title,
+    banner: bannerFor(id, c.banner),
     format: c.format,
     tournament: c.tournament,
     venue: c.venue,

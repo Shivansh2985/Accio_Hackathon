@@ -1,6 +1,6 @@
 # Phase 05 · AI commentary
 
-**PARTIALLY PASSED**
+**PASSED**
 
 ## Implemented
 
@@ -24,7 +24,7 @@ Actual Qwen and Toxic-BERT smoke tests passed for commentary, summary, top score
 
 ## Performance
 
-Configured remote budget 4 s, local wait up to 2.2 s and acceptance deadline 7 s. Live Gemini latency has not been measured.
+Configured remote budget 4 s, local wait up to 2.2 s and acceptance deadline 7 s. A live synthetic hosted delivery returned a verified line in 627 ms (227 reported tokens).
 
 ## Screenshots
 
@@ -32,7 +32,7 @@ No separate UI for this phase. See the test commands and results.
 
 ## Known limitations
 
-No external API key was available. Automatic text can repeat. Hindi is template-based.
+Automatic text can repeat. Hindi is template-based.
 
 ## Security
 
@@ -40,7 +40,7 @@ Server-only key. Only opted-in English manual fixtures send verified delivery co
 
 ## Pending
 
-After setting the private key run npm run gemini:smoke and verify one hosted call against the intended account.
+Both gemini:smoke and gemini:host passed. Monitor account quota when enabling additional matches.
 
 ## Cost
 

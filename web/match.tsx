@@ -1,3 +1,4 @@
+import { Burst } from './burst'
 import { memo, useState, useRef } from 'react'
 import {
   ChevronDown,
@@ -81,6 +82,7 @@ function Latest({ ball: b, animated, winner }: { ball: Ball; animated: boolean; 
       data-seq={b.seq}
       className={'latest ' + (animated ? 'arrived' : '')}
     >
+      {animated && <Burst key={b.seq} kind={kind} />}
       <div className="stamp">
         <Marker b={b} />
         {animated && ['win', 'six', 'fifty', 'hundred', 'hat-trick'].includes(kind) && (

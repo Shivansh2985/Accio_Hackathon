@@ -110,7 +110,7 @@ export function metrics(
     const titles = await db.query("select id,setup->>'title' title from fixtures where not draft")
     const matches = Object.fromEntries([
       ['home', 'Home'],
-      ['demo', 'India vs Australia'],
+      ['demo', 'India vs Australia · Demo'],
       ...titles.map((t) => [t.id, t.title]),
     ])
     const engagement = Object.keys(group(rows, 'match_id'))
@@ -127,10 +127,7 @@ export function metrics(
     const trend = Array.from({ length: days }, (_, i) =>
       unique(rows.filter((v) => v.touched >= from + i * day && v.touched < from + (i + 1) * day)),
     )
-    const hourly = Array.from(
-      { length: 24 },
-      (_, i) => rows.filter((v) => new Date(+v.started).getUTCHours() === i).length,
-    )
+
     const active = (n: number) => unique(all.filter((v) => v.touched >= now - n))
     const sessions = new Map<string, { start: number; end: number; drops: number }>()
     for (const r of rows) {
@@ -142,6 +139,10 @@ export function metrics(
       })
     }
     const spans = [...sessions.values()]
+    const hourly = Array.from(
+      { length: 24 },
+      (_, i) => spans.filter((s) => s.start >= from && new Date(s.start).getUTCHours() === i).length,
+    )
     const prior = new Set(previous.map((r) => r.visitor))
     const returning = [...totals.keys()].filter((v) => prior.has(v)).length
     const h = health()
@@ -191,6 +192,7 @@ export function metrics(
           ? ai.reduce((s, a) => s + (a.tokens ?? 0), 0)
           : null,
       },
+      measuredAt: now,
       trend,
       hourly,
       devices,

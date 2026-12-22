@@ -20,7 +20,9 @@
     "browser:platform": "tsx test/platform.ts",
     "load:local": "tsx test/load-local.ts",
     "gemini:smoke": "tsx test/gemini-smoke.ts",
-    "lighthouse": "tsx test/lighthouse.ts"
+    "lighthouse": "tsx test/lighthouse.ts",
+    "browser:upgrade": "tsx test/upgrade.ts",
+    "gemini:host": "tsx test/gemini-host.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",

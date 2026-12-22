@@ -1,3 +1,4 @@
+import { squads } from './squads.ts'
 import { isDeepStrictEqual } from 'node:util'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { randomUUID } from 'node:crypto'
@@ -6,6 +7,7 @@ import type { DB, Query } from './db.ts'
 import type { Fan, State } from '../shared/game.ts'
 import {
   emptySetup,
+  bannerFor,
   listing,
   type Setup,
   type Fixture,
@@ -132,6 +134,7 @@ function samples() {
     const setup: Setup = {
       ...emptySetup(),
       teams,
+      banner: bannerFor('sample-' + (i + 1)),
       title: a + ' vs ' + b,
       tournament: cup,
       venue,
@@ -158,6 +161,13 @@ async function migrate(db: DB) {
   await db.transaction(async (q) => {
     if (db.postgres) await q('SELECT pg_advisory_xact_lock(946103)')
     for (const sql of migration) await q(sql)
+    if (!(await q("select 1 from migrations where name='002_rosters'")).length) {
+      await q(
+        "alter table players add column if not exists role text check(role in ('Bowler','Batter','Keeper','Allrounder'))",
+      )
+      for (const t of squads) await storeTeam(q, t, false)
+      await q("insert into migrations(name) values('002_rosters')")
+    }
     await q('delete from visits where touched < $1', [Date.now() - 60 * 86400000])
     if (!(await q('select id from fixtures where sample=true limit 1')).length)
       for (const f of samples())
@@ -182,17 +192,20 @@ async function permission(q: Query, id: string, user: Fan) {
   requireRule(r && r.role !== 'viewer', 'Access denied.', 403)
   return r.role as string
 }
-async function storeTeam(q: Query, t: Setup['teams'][number]) {
+async function storeTeam(q: Query, t: Setup['teams'][number], replace = true) {
   const [{ id }] = await q(
-    'insert into teams(id,name,code) values($1,$2,$3) on conflict(name) do update set code=excluded.code returning id',
-    [randomUUID(), t.name, t.code],
+    'insert into teams(id,name,code) values($1,$2,$3) on conflict(name) do update set code=case when $4 then excluded.code else teams.code end returning id',
+    [randomUUID(), t.name, t.code, replace],
   )
-  await q('update players set active=false where team_id=$1', [id])
+  if (replace) await q('update players set active=false where team_id=$1', [id])
   const ids: string[] = []
   for (const [i, name] of t.players.entries()) {
     const [p] = await q(
-      'insert into players(id,team_id,name,position) values($1,$2,$3,$4) on conflict(team_id,name) do update set position=excluded.position,active=true returning id',
-      [randomUUID(), id, name, i],
+      `insert into players(id,team_id,name,position,role) values($1,$2,$3,$4,$5) on conflict(team_id,name) do update set
+      position=case when $6 then excluded.position else players.position end,
+      active=players.active or $6,
+      role=case when $6 then coalesce(excluded.role,players.role) else coalesce(players.role,excluded.role) end returning id`,
+      [randomUUID(), id, name, i, t.roles?.[name] ?? null, replace],
     )
     ids.push(p.id)
   }
@@ -329,7 +342,7 @@ export async function hosting(
     )
     const teams = root
       ? await q(
-          'select t.name,t.code,json_agg(p.name order by p.position) players from teams t join players p on p.team_id=t.id and p.active group by t.id order by t.name',
+          "select t.name,t.code,coalesce(json_object_agg(p.name,p.role) filter(where p.role is not null),'{}'::json) roles,json_agg(p.name order by p.position,p.name) players from teams t join players p on p.team_id=t.id and p.active group by t.id order by t.name",
         )
       : []
     return {
@@ -405,7 +418,7 @@ export async function hosting(
       )
       if (input.publish)
         for (const [side, t] of c.teams.entries()) {
-          const players = await storeTeam(tx, t)
+          const players = await storeTeam(tx, t, false)
           for (const [i, key] of players.slice(0, c.size).entries())
             await tx('insert into playing_elevens values($1,$2,$3,$4)', [id, key, side, i])
         }

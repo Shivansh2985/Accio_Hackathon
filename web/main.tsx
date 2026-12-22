@@ -8,6 +8,7 @@ import { Modal, Auth, Prediction, Ask, ChatRoom, Leaders, Alerts } from './socia
 import { Home } from './discovery'
 import './style.css'
 import './platform.css'
+import './upgrade.css'
 const DemoInsights = lazy(() => import('./demo-insights'))
 const Hosted = lazy(() => import('./hosted'))
 const Admin = lazy(() => import('./admin'))
@@ -168,11 +169,12 @@ function App() {
       window.scrollTo(0, 0)
     }
     const available = (e: Event) => {
-      e.preventDefault()
       prompt(e)
     }
     window.addEventListener('hashchange', change)
     window.addEventListener('expired', expired)
+    const installed = () => prompt(null)
+    window.addEventListener('appinstalled', installed)
     window.addEventListener('beforeinstallprompt', available)
     if ('serviceWorker' in navigator)
       navigator.serviceWorker
@@ -190,6 +192,7 @@ function App() {
     return () => {
       window.removeEventListener('hashchange', change)
       window.removeEventListener('expired', expired)
+      window.removeEventListener('appinstalled', installed)
       window.removeEventListener('beforeinstallprompt', available)
     }
   }, [])
@@ -266,7 +269,7 @@ function App() {
           {install && (
             <button
               onClick={() => {
-                void install.prompt()
+                void install.prompt().catch(() => prompt(null))
                 prompt(null)
               }}
             >

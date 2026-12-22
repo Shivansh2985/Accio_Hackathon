@@ -98,7 +98,12 @@ export async function build(cfg: Config) {
       error: {
         code,
         message: invalid
-          ? 'Check the form fields and try again.'
+          ? _.url.startsWith('/api/admin/')
+            ? e.issues
+                .slice(0, 2)
+                .map((i: z.core.$ZodIssue) => i.path.join('.') + ' — ' + i.message)
+                .join('. ')
+            : 'Check the form fields and try again.'
           : code >= 500
             ? 'Service unavailable. Please retry.'
             : e.message,

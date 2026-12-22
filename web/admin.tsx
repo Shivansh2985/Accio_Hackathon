@@ -1,7 +1,14 @@
+import {
+  BannerPicker,
+  TeamPicker,
+  Squad,
+  PlayerSelect,
+  defaultMatch,
+  normalizeLineup,
+} from './selection'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Activity, ArrowLeft, ArrowRight, Check, Play, Plus, Undo2, ExternalLink } from 'lucide-react'
 import {
-  emptySetup,
   formats,
   dismissals,
   listing,
@@ -110,14 +117,9 @@ function Teams({ session, lib, reload }: Props & { lib: Library; reload: () => v
     <div className="dashboard">
       <section className="panel sheet form">
         <h2>Teams and players</h2>
-        <Select
-          label="Roster"
-          items={lib.teams.map((t) => t.name)}
-          value={lib.teams.find((t) => t.name === team.name)?.name ?? ''}
-          set={(v) => set(lib.teams.find((t) => t.name === v) ?? fresh)}
-          blank="New team"
-        />
+        <TeamPicker teams={lib.teams} value={team} set={set} />
         <Roster team={team} set={set} />
+        <Squad team={team} size={11} set={set} edit key={team.name} />
         <p>Saving an existing team name updates its roster for future matches.</p>
         <button
           className="primary"
@@ -147,13 +149,19 @@ function Wizard({
   refresh,
 }: Props & { existing?: Fixture; lib: Library; refresh: () => void }) {
   const key = 'draft:' + session.user.id + ':' + (existing?.id || 'new')
-  const [draft, set] = useState<Setup>(() => read(key) ?? existing?.setup ?? emptySetup())
+  const [draft, set] = useState<Setup>(() =>
+    normalizeLineup(read(key) ?? existing?.setup ?? defaultMatch(lib.teams)),
+  )
   const [step, show] = useState(0),
     [busy, wait] = useState(false),
     [error, fail] = useState('')
   const steps = ['Match', 'Squads', 'Toss & roles', 'Preview']
   function change(changes: Partial<Setup>) {
-    const d = { ...draft, ...changes }
+    const merged = { ...draft, ...changes }
+    const d =
+      changes.teams || changes.size !== undefined || changes.first !== undefined
+        ? normalizeLineup(merged)
+        : merged
     set(d)
     save(key, d)
     fail('')
@@ -168,37 +176,80 @@ function Wizard({
   const teams = draft.teams.map((t) => ({
     ...t,
     name: t.name.trim(),
+    code: t.code.trim().toUpperCase(),
+    roles: Object.fromEntries(
+      Object.entries(t.roles ?? {}).filter(([key]) => t.players.some((p) => p.trim() === key)),
+    ),
     players: t.players.map((x) => x.trim()).filter(Boolean),
   }))
   function replaceTeam(i: number, t: Team) {
-    change({ teams: draft.teams.map((a, j) => (i === j ? t : a)), openers: [], bowler: '' })
+    const sides = draft.teams.map((a, j) => (i === j ? t : a))
+    const name = (v: Team[]) => v.map((x) => x.name).join(' vs ')
+    change({
+      teams: sides,
+      title: draft.title === name(draft.teams) ? name(sides) : draft.title,
+      ...(draft.teams[i].name !== t.name ? { openers: [], bowler: '' } : {}),
+    })
   }
   const issues = [
     !draft.title.trim() ||
     !draft.tournament.trim() ||
     !draft.venue.trim() ||
     !draft.date ||
+    !Number.isInteger(draft.size) ||
+    !Number.isInteger(draft.overs) ||
+    draft.tournament.trim().length > 100 ||
+    draft.title.trim().length > 100 ||
     draft.size < 2 ||
     draft.size > 11 ||
     draft.overs < 1 ||
     draft.overs > 500
       ? 'Enter the title, tournament, venue, start time, 2–11 players and 1–500 overs.'
       : '',
-    teams.some(
-      (t) =>
-        !t.name ||
-        !t.code ||
-        t.players.length < draft.size ||
-        new Set(t.players).size !== t.players.length,
-    ) || teams[0].code === teams[1].code
-      ? 'Use two distinct team codes and complete both lineups with unique names.'
-      : '',
+    teams.some((t) => !t.name || !t.code)
+      ? 'Enter the name and short code for both teams.'
+      : teams.some((t) => !/^[A-Z0-9]{2,5}$/.test(t.code))
+        ? 'Use 2–5 letters or numbers for each team code.'
+        : teams[0].code === teams[1].code || teams[0].name.toLowerCase() === teams[1].name.toLowerCase()
+          ? 'Choose two different teams and short codes.'
+          : teams.some((t) => t.players.length < draft.size || t.players.length > 30)
+            ? 'Choose ' + draft.size + ' to 30 players per side.'
+            : teams.some(
+                  (t) =>
+                    new Set(t.players.map((n) => n.toLowerCase())).size !== t.players.length ||
+                    t.players.some((n) => n.length > 48),
+                )
+              ? 'Use distinct player names up to 48 characters per team.'
+              : '',
     !draft.bowler || !draft.openers[0] || !draft.openers[1] || draft.openers[0] === draft.openers[1]
       ? 'Select two different openers and a bowler.'
       : '',
   ]
   async function submit(publish: boolean) {
     if (busy) return
+    if (publish && issues.some(Boolean)) {
+      const i = issues.findIndex(Boolean)
+      show(i)
+      fail(issues[i])
+      return
+    }
+    if (
+      !Number.isInteger(draft.size) ||
+      draft.size < 2 ||
+      draft.size > 11 ||
+      !Number.isInteger(draft.overs) ||
+      draft.overs < 1 ||
+      draft.overs > 500
+    ) {
+      show(0)
+      fail('Enter whole numbers for players (2–11) and overs (1–500).')
+      return
+    }
+    if (teams.some((t) => t.players.length > 30 || t.players.some((n) => n.length > 48))) {
+      show(1)
+      fail('Use up to 30 players per side and keep names within 48 characters.')
+      return
+    }
     if (!navigator.onLine) {
       fail('Offline. Your private draft stays on this device.')
       return
@@ -233,128 +284,131 @@ function Wizard({
             key={x}
             aria-pressed={step === i}
             disabled={i > step && issues.slice(0, i).some(Boolean)}
-            onClick={() => show(i)}
+            onClick={() => {
+              fail('')
+              show(i)
+            }}
           >
             {i + 1}. {x}
           </button>
         ))}
       </div>
       {step === 0 && (
-        <div className="fields">
-          <Field label="Match title" value={draft.title} set={(title) => change({ title })} />
-          <label>
-            Tournament
-            <input
-              list="cups"
-              value={draft.tournament}
-              onChange={(e) => change({ tournament: e.target.value })}
-            />
-            <datalist id="cups">
-              {lib.tournaments.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </datalist>
-          </label>
-          <Field label="Venue" value={draft.venue} set={(venue) => change({ venue })} />
-          <Field
-            type="datetime-local"
-            label="Start time (local)"
-            value={
-              draft.date
-                ? new Date(+new Date(draft.date) - new Date(draft.date).getTimezoneOffset() * 60000)
-                    .toISOString()
-                    .slice(0, 16)
-                : ''
-            }
-            set={(d) => change({ date: d ? new Date(d).toISOString() : '' })}
-          />
-          <label>
-            Format
-            <select
-              value={draft.format}
-              onChange={(e) => {
-                const format = e.target.value as Setup['format']
-                change({
-                  format,
-                  overs: { T10: 10, T20: 20, ODI: 50, Test: 90, Custom: 8, Gully: 6 }[format],
-                })
-              }}
-            >
-              {formats.map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </label>
-          <Field
-            type="number"
-            label={draft.format === 'Test' ? 'Overs per day (reference)' : 'Overs per innings'}
-            value={draft.overs}
-            set={(s) => change({ overs: +s })}
-          />
-          <Field
-            type="number"
-            label="Players per side"
-            value={draft.size}
-            set={(s) => change({ size: +s })}
-          />
-          <label>
-            Commentary
-            <select
-              value={draft.provider}
-              onChange={(e) => change({ provider: e.target.value as Setup['provider'] })}
-            >
-              <option value="local">Local AI</option>
-              <option value="gemini">Gemini · opt in</option>
-              <option value="template">Templates only</option>
-            </select>
-          </label>
-          <label>
-            Language
-            <select
-              value={draft.language}
-              onChange={(e) => change({ language: e.target.value as 'hi' | 'en' })}
-            >
-              <option value="en">English</option>
-              <option value="hi">Hindi templates</option>
-            </select>
-          </label>
-          {(['subs', 'superOver', 'featured'] as const).map((k, i) => (
-            <label className="check" key={k}>
+        <>
+          <BannerPicker value={draft.banner ?? 'stadium'} change={(banner) => change({ banner })} />
+          <div className="fields">
+            <Field label="Match title" value={draft.title} set={(title) => change({ title })} />
+            <label>
+              Tournament
               <input
-                type="checkbox"
-                checked={draft[k]}
-                onChange={(e) => change({ [k]: e.target.checked })}
+                maxLength={100}
+                list="cups"
+                value={draft.tournament}
+                onChange={(e) => change({ tournament: e.target.value })}
               />
-              {['Allow substitutions', 'Super over on tie', 'Featured match'][i]}
+              <datalist id="cups">
+                {lib.tournaments.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </datalist>
             </label>
-          ))}
-          {draft.provider === 'gemini' && (
-            <p>
-              Shares scoring facts and player names with Google when the server has a key. Use only with
-              permission.
-            </p>
-          )}
-        </div>
+            <Field label="Venue" value={draft.venue} set={(venue) => change({ venue })} />
+            <Field
+              type="datetime-local"
+              label="Start time (local)"
+              value={
+                draft.date
+                  ? new Date(+new Date(draft.date) - new Date(draft.date).getTimezoneOffset() * 60000)
+                      .toISOString()
+                      .slice(0, 16)
+                  : ''
+              }
+              set={(d) => change({ date: d ? new Date(d).toISOString() : '' })}
+            />
+            <label>
+              Format
+              <select
+                value={draft.format}
+                onChange={(e) => {
+                  const format = e.target.value as Setup['format']
+                  change({
+                    format,
+                    overs: { T10: 10, T20: 20, ODI: 50, Test: 90, Custom: 8, Gully: 6 }[format],
+                  })
+                }}
+              >
+                {formats.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+            <Field
+              type="number"
+              label={draft.format === 'Test' ? 'Overs per day (reference)' : 'Overs per innings'}
+              value={draft.overs}
+              set={(s) => change({ overs: +s })}
+            />
+            <Field
+              type="number"
+              label="Players per side"
+              value={draft.size}
+              set={(s) => change({ size: +s })}
+            />
+            <label>
+              Commentary
+              <select
+                value={draft.provider}
+                onChange={(e) => change({ provider: e.target.value as Setup['provider'] })}
+              >
+                <option value="local">Local AI</option>
+                <option value="gemini">Gemini · opt in</option>
+                <option value="template">Templates only</option>
+              </select>
+            </label>
+            <label>
+              Language
+              <select
+                value={draft.language}
+                onChange={(e) => change({ language: e.target.value as 'hi' | 'en' })}
+              >
+                <option value="en">English</option>
+                <option value="hi">Hindi templates</option>
+              </select>
+            </label>
+            {(['subs', 'superOver', 'featured'] as const).map((k, i) => (
+              <label className="check" key={k}>
+                <input
+                  type="checkbox"
+                  checked={draft[k]}
+                  onChange={(e) => change({ [k]: e.target.checked })}
+                />
+                {['Allow substitutions', 'Super over on tie', 'Featured match'][i]}
+              </label>
+            ))}
+            {draft.provider === 'gemini' && (
+              <p>
+                Shares scoring facts and player names with Google when the server has a key. Use only
+                with permission.
+              </p>
+            )}
+          </div>
+        </>
       )}
       {step === 1 && (
         <>
           <p>The first {draft.size} names form the playing side. Remaining names are substitutes.</p>
-          <div className="fields">
+          <div className="fields squadGrid">
             {draft.teams.map((t, i) => (
               <div className="form" key={i}>
                 <h3>Team {i + 1}</h3>
-                <Select
-                  label="From library"
-                  value={lib.teams.find((x) => x.name === t.name)?.name ?? ''}
-                  items={lib.teams.map((x) => x.name)}
-                  set={(name) =>
-                    replaceTeam(
-                      i,
-                      lib.teams.find((x) => x.name === name) ?? { name: '', code: '', players: [] },
-                    )
-                  }
-                />
-                <Roster team={t} set={(v) => replaceTeam(i, v)} />
+                <TeamPicker teams={lib.teams} value={t} set={(v) => replaceTeam(i, v)} />
+                <details open={!t.name || !t.players.length}>
+                  <summary>Edit team and names</summary>
+                  <div className="form">
+                    <Roster team={t} set={(v) => replaceTeam(i, v)} />
+                  </div>
+                </details>
+                <Squad team={t} size={draft.size} set={(v) => replaceTeam(i, v)} key={t.name} />
               </div>
             ))}
           </div>
@@ -367,7 +421,13 @@ function Wizard({
               {i ? 'Batting first' : 'Toss winner'}
               <select
                 value={draft[k]}
-                onChange={(e) => change({ [k]: +e.target.value, openers: [], bowler: '' })}
+                onChange={(e) =>
+                  change(
+                    k === 'first'
+                      ? { first: +e.target.value, openers: [], bowler: '' }
+                      : { toss: +e.target.value },
+                  )
+                }
               >
                 {teams.map((t, j) => (
                   <option key={j} value={j}>
@@ -378,21 +438,26 @@ function Wizard({
             </label>
           ))}
           {[0, 1].map((i) => (
-            <Select
+            <PlayerSelect
+              team={batting}
+              priority="Batter"
               key={i}
               label={i ? 'Non-striker' : 'Striker'}
-              items={xi(batting)}
+              names={xi(batting)}
               value={draft.openers[i] || ''}
               set={(v) => {
                 const openers = [draft.openers[0] || '', draft.openers[1] || '']
+                if (openers[1 - i] === v) openers[1 - i] = openers[i]
                 openers[i] = v
                 change({ openers })
               }}
             />
           ))}
-          <Select
+          <PlayerSelect
+            team={fielding}
+            priority="Bowler"
             label="Opening bowler"
-            items={xi(fielding)}
+            names={xi(fielding)}
             value={draft.bowler}
             set={(bowler) => change({ bowler })}
           />
@@ -400,7 +465,17 @@ function Wizard({
       )}
       {step === 3 && (
         <>
-          <h2>{draft.title}</h2>
+          <div
+            className="bannerPreview"
+            style={{
+              backgroundImage:
+                'linear-gradient(90deg,#071833ee,#07183355),url(/banners/' +
+                (draft.banner ?? 'stadium') +
+                '-small.jpg)',
+            }}
+          >
+            <h2>{draft.title}</h2>
+          </div>
           <p>
             {draft.tournament} · {draft.format} · {draft.venue} · {new Date(draft.date).toLocaleString()}
           </p>
@@ -448,9 +523,13 @@ function Wizard({
 
 function Extras({
   initial,
+  fielding,
+  fielders,
   send,
   edit,
 }: {
+  fielding: Team
+  fielders: string[]
   initial: Command
   send: (cmd: Command) => void
   edit: boolean
@@ -494,8 +573,20 @@ function Extras({
         items={[...dismissals]}
         blank="Not out"
         value={c.out || ''}
-        set={(s) => patch({ out: (s as Command['out']) || undefined, nonStriker: false })}
+        set={(s) =>
+          patch({ out: (s as Command['out']) || undefined, nonStriker: false, fielder: undefined })
+        }
       />
+      {c.out && ['caught', 'run out', 'stumped'].includes(c.out) && (
+        <PlayerSelect
+          label="Fielder"
+          value={c.fielder ?? ''}
+          team={fielding}
+          priority="Keeper"
+          names={fielders}
+          set={(v) => patch({ fielder: v || undefined })}
+        />
+      )}
       {c.out === 'run out' && (
         <label className="check">
           <input
@@ -589,6 +680,9 @@ function Console({ session, id }: Props & { id: string }) {
         !online ||
         busy ||
         f.board.status !== 'live' ||
+        !f.board.periods.at(-1)?.striker ||
+        !f.board.periods.at(-1)?.partner ||
+        !f.board.periods.at(-1)?.bowler ||
         e.repeat ||
         e.ctrlKey ||
         e.altKey ||
@@ -613,6 +707,16 @@ function Console({ session, id }: Props & { id: string }) {
         (x) => !p.bat.some((v) => v.name === x && v.out && v.out !== 'retired hurt'),
       )
     : []
+  const editBall = b.deliveries.find((d) => d.id === modal?.entry?.id)
+  const fieldSide = 1 - (editBall ? b.periods[editBall.innings - 1].team : (p?.team ?? 0))
+  const editField = c.teams[fieldSide]
+  const historicalField = editField.players.slice(0, c.size)
+  for (const e of f.entries) {
+    if (!editBall || e.id >= editBall.id) break
+    const i = historicalField.indexOf(e.cmd.who ?? '')
+    if (e.cmd.kind === 'substitute' && i >= 0 && editField.players.includes(e.cmd.replacement!))
+      historicalField[i] = e.cmd.replacement!
+  }
   const ask = p && active && (!p.striker || !p.partner || !p.bowler)
   const ready = online && !busy
   const ctrl = (label: string, kind: Command['kind'], extra: Partial<Command> = {}, confirm = false) =>
@@ -677,17 +781,31 @@ function Console({ session, id }: Props & { id: string }) {
           <details open={!!ask} key={String(ask)}>
             <summary>{ask ? 'Choose players to continue' : 'Change players'}</summary>
             <div className="form">
-              {(['striker', 'partner', 'bowler'] as const).map((k) => (
-                <Select
-                  key={k}
-                  label={k}
-                  items={
-                    k === 'bowler' ? field.filter((x) => x !== p.prev || field.length === 1) : batters
-                  }
-                  value={selection[k] ?? p[k]}
-                  set={(v) => pick({ ...selection, [k]: v })}
-                />
-              ))}
+              {(['striker', 'partner', 'bowler'] as const)
+                .filter((k) => !ask || !p[k])
+                .map((k) => (
+                  <PlayerSelect
+                    team={c.teams[k === 'bowler' ? 1 - p.team : p.team]}
+                    priority={k === 'bowler' ? 'Bowler' : 'Batter'}
+                    key={k}
+                    label={k}
+                    names={
+                      k === 'bowler'
+                        ? field.filter(
+                            (x) =>
+                              x !== p.prev &&
+                              (!p.limit ||
+                                p.limit < 5 ||
+                                p.super ||
+                                (p.bowl.find((o) => o.name === x)?.balls ?? 0) <
+                                  6 * Math.ceil(p.limit / Math.min(5, c.size))),
+                          )
+                        : batters.filter((x) => !ask || (x !== p.striker && x !== p.partner))
+                    }
+                    value={selection[k] ?? p[k]}
+                    set={(v) => pick({ ...selection, [k]: v })}
+                  />
+                ))}
               <button
                 className="primary"
                 onClick={() =>
@@ -700,7 +818,7 @@ function Console({ session, id }: Props & { id: string }) {
           </details>
         )}
       </section>
-      <section className="panel keypad">
+      <section className={'panel keypad' + (ask ? ' picking' : '')}>
         {active && (
           <>
             <input
@@ -888,6 +1006,8 @@ function Console({ session, id }: Props & { id: string }) {
             </div>
           ) : (
             <Extras
+              fielding={editField}
+              fielders={editBall ? historicalField : field}
               initial={modal.cmd}
               edit={!!modal.entry}
               send={(cmd) => submit(cmd, modal.entry ? 'edit' : 'record', modal.entry?.id)}
