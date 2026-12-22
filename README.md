@@ -1,6 +1,8 @@
 # Krikbuzz Live
 
-A mobile-first, simulated India vs Australia T20. The same process serves the React client, Fastify API and native WebSockets. The match runs while the server runs, including when there are no viewers. Names and venue are illustrative. Results are entirely simulated.
+A mobile-first cricket match centre and scoring PWA. The same Node process serves React, Fastify and WebSockets. Four simulated live matches are labeled Demo. Administrators can independently publish and score their own fixtures. Simulated teams, venues and results are illustrative.
+
+[Phase verification and screenshots](docs/reports/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/IMPLEMENTATION_ROADMAP.md) · [Database](docs/DATABASE_SCHEMA.md) · [API](docs/API_DOCUMENTATION.md) · [Scoring](docs/SCORING_ENGINE.md) · [AI](docs/AI_COMMENTARY.md) · [Security](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT_GUIDE.md)
 
 ## Run locally
 
@@ -18,6 +20,13 @@ The first setup fetches roughly 575 MiB of model weights and a tokenizer, checks
 
 Sign up with a display name, email and password of at least eight characters. Fan chat and predictions require sign-in. The public demo also allows guests to ask questions, view chat, scores and rankings. Open the trophy for rankings and the bell for optional wicket alerts. A microphone appears in browsers with speech recognition. Check the scorecard tab for an innings summary and three highlights after an innings completes.
 
+## Match centre and hosting
+
+- Open [Matches](http://127.0.0.1:3000/#/) for live, scheduled, featured and completed fixtures. Search by team or venue and filter by format or tournament.
+- Open [India vs Australia](http://127.0.0.1:3000/#/match/demo) for the continuous match with chat, predictions, rankings, Ask and wicket alerts. Scorecard includes overs, partnerships, statistics, lineups and match information.
+- Sign in with the seeded administrator at [Scoring workspace](http://127.0.0.1:3000/#/admin). Create teams or a new match, save a draft or publish, then start scoring. Use **View** for the public page. Staff permissions are match-specific.
+- Hosted matches have a separate scorer, live commentary, scorecard and analytics. For cloud commentary add GEMINI_API_KEY to .env, restart and select Gemini when creating the match. Keep the key private.
+
 ## Configuration
 
 Copy missing values from [the environment example](.env.example) into a private `.env`. Keep credentials out of source control.
@@ -32,10 +41,12 @@ Copy missing values from [the environment example](.env.example) into a private 
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Shared Web Push credentials and contact URI. Single-node demo generates keys. Provide a real contact for deployment. |
 | `SIM_INTERVAL_MS` | Default 2500, accepted range 100–2800. |
 | `MODEL_PATH`, `AI_DISABLED` | Qwen GGUF path and optional disable flag. Moderation files are under `.data/mod`. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional server-only commentary for opted-in manual matches. |
+| `LOG_REQUESTS` | Set true for structured response timing. |
 
 ## Contract
 
-All match routes below use `/api/matches/demo` as their prefix. There is one match, `demo`. Authenticated calls send `Authorization: Bearer <token>`. JSON errors contain `error.code` and `error.message`.
+All match routes below use `/api/matches/demo` as their prefix. For hosted matches use the [extended API](docs/API_DOCUMENTATION.md). Authenticated calls send `Authorization: Bearer <token>`. JSON errors contain `error.code` and `error.message`.
 
 | Method and path | Input and result |
 |---|---|
@@ -82,7 +93,9 @@ Chat uses local word rules, the [quantized Toxic-BERT classifier](https://huggin
 | `npm run ai:smoke` | Real local inference for questions, commentary, summary and moderation examples |
 | `npm run loadtest -- http://127.0.0.1:3000` | 50 clients, 10 reconnects, clock correction using /api/time and separate replay counting. A second base URL splits clients across hosts. |
 
-Validated locally on 21 December 2026. All eight tests in the cluster run passed. The final 50-client run spanned sequences 435–443 with 370 live receipts and 30 replayed receipts. The live p95 was 6 ms and maximum was 7 ms. Misses, duplicates and ordering errors were all zero. The browser journey and local model checks passed. Web Push subscription validation, request construction and unsubscribe were tested without contacting a real push service. Device push delivery and actual microphone recognition remain unverified.
+Additional commands include `npm run browser:platform`, `npm run browser:motion`, `npm run load:local` and `npm run lighthouse`. Lighthouse uses npx to download its pinned CLI on first use. These commands use temporary local servers and stop them automatically. `npm run gemini:smoke` is an optional external check that requires a private key.
+
+See [verification results](docs/reports/README.md) for the latest local measurements and outstanding device and deployment checks.
 
 ## Hosting
 
@@ -91,3 +104,13 @@ Use a long-running WebSocket-capable Node host. Build with the commands above, k
 Public hosting, WAN latency, long-duration load and 100,000 concurrent fans have not been tested. Use HTTPS for Web Push, service workers and microphone access outside localhost. Re-run the load test against the actual hosted URL. No external deployment is required for the local demo.
 
 See [asset provenance](docs/assets.md) for the stadium artwork.
+
+## Live viewing and adaptive motion
+
+The score, current players and latest delivery stay together above the tabs. Select the player strip for the detailed batting and bowling figures. Earlier commentary scrolls independently. Scrolling away from the top holds the visible entries in place, including across late commentary replacements. The new-ball count and Jump to latest button return you to the live end.
+
+The client requests the latest 24 balls on startup using `/centre?limit=24`. Older pages use the optional exclusive `before` cursor alongside `since` on `/balls`. The original endpoints keep their previous defaults. The stadium photo is optional and excluded from service worker precaching. Score and commentary render from the ball message as soon as it arrives. AI replacements do not trigger celebrations.
+
+Motion starts after WebSocket replay finishes. Save Data, 3G or slower, reported RTT of 400 ms or more, downlink below 1.5 Mbps, reduced-motion preferences, hidden tabs and offline states suppress effects. The browser also monitors socket handshake time, delayed deliveries and message bursts. These timing checks cover browsers without network hints. Event labels remain visible when effects are disabled. The simulation records batting milestones and per-bowler wicket streaks as part of the score update.
+
+Run `npm run browser:motion` after building to exercise a controlled match in headless Chrome. It uses an isolated in-memory database, network hints, reduced motion, offline replay, fixed match outcomes and seven viewport sizes. The test shuts down its temporary server on completion.

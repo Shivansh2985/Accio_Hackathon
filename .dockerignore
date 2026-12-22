@@ -1,0 +1,13 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!server/
+!shared/
+!web/
+!test/
+web/dist/
+**/.env*
+**/*.gguf
+**/*.log
+**/.data/
