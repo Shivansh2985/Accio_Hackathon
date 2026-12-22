@@ -1,0 +1,609 @@
+import { isDeepStrictEqual } from 'node:util'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import type { DB, Query } from './db.ts'
+import type { Fan, State } from '../shared/game.ts'
+import {
+  emptySetup,
+  listing,
+  type Setup,
+  type Fixture,
+  type Entry,
+  type Command,
+  type Listing,
+  type Board,
+} from '../shared/host.ts'
+import { applyEvent, blank, project, setup, team, command, validate, requireRule } from './scoring.ts'
+import { writeComment, type Writer } from './writer.ts'
+import type { hub } from './hub.ts'
+import { metrics } from './metrics.ts'
+type Bus = Awaited<ReturnType<typeof hub>>
+const migration = [
+  'CREATE TABLE IF NOT EXISTS migrations(name text primary key, applied_at timestamptz default now())',
+  'CREATE TABLE IF NOT EXISTS tournaments(id uuid primary key,name text unique not null)',
+  'CREATE TABLE IF NOT EXISTS teams(id uuid primary key,name text unique not null,code text not null)',
+  'CREATE TABLE IF NOT EXISTS players(id uuid primary key,team_id uuid references teams, name text not null, position int not null,active boolean default true,unique(team_id,name))',
+  'CREATE TABLE IF NOT EXISTS fixtures(id text primary key,setup jsonb not null,board jsonb not null,version int not null,updated bigint not null,draft boolean not null,sample boolean not null,owner_id uuid references users,tournament_id uuid references tournaments)',
+  'CREATE TABLE IF NOT EXISTS playing_elevens(match_id text references fixtures,player_id uuid references players,side int,position int,primary key(match_id,player_id))',
+  "CREATE TABLE IF NOT EXISTS match_members(match_id text references fixtures,user_id uuid references users,role text check(role in ('manager','scorer','viewer')),primary key(match_id,user_id))",
+  'CREATE TABLE IF NOT EXISTS scoring_events(match_id text references fixtures,version int,actor uuid references users,action text not null,payload jsonb not null,at bigint not null,request_id uuid not null,primary key(match_id,version),unique(match_id,request_id))',
+  'CREATE TABLE IF NOT EXISTS commentary(match_id text references fixtures,event_id int,revision int,body text,source text,primary key(match_id,event_id,revision))',
+  'CREATE TABLE IF NOT EXISTS innings(match_id text references fixtures,num int,score jsonb not null,primary key(match_id,num))',
+  'CREATE TABLE IF NOT EXISTS deliveries(match_id text references fixtures,event_id int,num int,detail jsonb not null,primary key(match_id,event_id),foreign key(match_id,num) references innings)',
+  'CREATE TABLE IF NOT EXISTS access_log(id uuid primary key,match_id text references fixtures,actor uuid references users,subject uuid references users,role text,at bigint)',
+  'CREATE TABLE IF NOT EXISTS ai_usage_logs(match_id text,revision int,provider text,latency int,tokens int,outcome text,at bigint)',
+  'CREATE TABLE IF NOT EXISTS visits(id uuid,visitor uuid,match_id text,device text,source text,region text,started bigint,touched bigint,views int,disconnections int,installed boolean,delay int,primary key(id,match_id))',
+  'CREATE INDEX IF NOT EXISTS memberships_user ON match_members(user_id,match_id)',
+  'CREATE INDEX IF NOT EXISTS fixture_date ON fixtures(updated DESC) WHERE NOT draft',
+  'CREATE INDEX IF NOT EXISTS scored_at ON scoring_events(at)',
+  'CREATE INDEX IF NOT EXISTS ai_usage_time ON ai_usage_logs(at)',
+  'CREATE INDEX IF NOT EXISTS visit_time ON visits(touched)',
+  "INSERT INTO migrations(name) VALUES('001_hosting') ON CONFLICT DO NOTHING",
+]
+export function demoListing(s: State): Listing {
+  const p = s.cards.at(-1)!,
+    need = s.cards[0].runs + 1 - p.runs
+  return {
+    id: 'demo',
+    title: 'India vs Australia',
+    sample: true,
+    featured: true,
+    format: 'T20',
+    tournament: 'Krikbuzz Invitational',
+    venue: 'Wankhede Stadium, Mumbai',
+    date: '',
+    version: s.seq,
+    status: 'live',
+    teams: [
+      { name: 'India', code: 'IND' },
+      { name: 'Australia', code: 'AUS' },
+    ],
+    scores: [0, 1].map((i) => {
+      const a = s.cards[i]
+      return a ? a.runs + '/' + a.wickets + ' (' + a.overs + ')' : 'Yet to bat'
+    }),
+    line:
+      s.innings === 1
+        ? 'India batting · CRR ' + p.runRate.toFixed(2)
+        : p.ended
+          ? need === 1
+            ? 'Match tied'
+            : need <= 0
+              ? 'Australia won'
+              : 'India won'
+          : 'Australia need ' + need + ' from ' + (120 - p.legalBalls) + ' balls',
+  }
+}
+function cycle(b: Board, c: Setup, at: number) {
+  const p = b.periods.at(-1)!
+  if (!p.bowler || !p.striker || !p.partner) {
+    const names = b.squads[p.team].filter(
+      (x) => x !== p.striker && x !== p.partner && !p.bat.some((a) => a.name === x && a.out),
+    )
+    const bowler = p.bowler || b.squads[1 - p.team][Math.floor(p.balls / 6) % 5]
+    applyEvent(b, c, {
+      id: 0,
+      at,
+      cmd: {
+        kind: 'select',
+        striker: p.striker || names.shift(),
+        partner: p.partner || names.shift(),
+        bowler,
+      },
+    })
+  }
+  const n = Math.random()
+  applyEvent(b, c, {
+    id: b.deliveries.length + 1,
+    at,
+    cmd:
+      n < 0.047
+        ? { kind: 'ball', out: 'caught' }
+        : { kind: 'ball', bat: [0, 0, 0, 1, 1, 1, 2, 4, 6][Math.floor(Math.random() * 9)] },
+  })
+}
+function samples() {
+  const pairs = [
+    ['Mumbai', 'Pune', 'Coastal Cup', 'T10', 'Mumbai'],
+    ['Delhi', 'Jaipur', 'Metro League', 'T20', 'Delhi'],
+    ['Chennai', 'Kolkata', 'City Shield', 'ODI', 'Chennai'],
+    ['Bengaluru', 'Hyderabad', 'Metro League', 'T20', 'Bengaluru'],
+    ['Indore', 'Surat', 'Coastal Cup', 'T10', 'Surat'],
+  ]
+  return pairs.map(([a, b, cup, format, venue], i) => {
+    const teams = [a, b].map((name, t) => ({
+      name,
+      code: name.slice(0, 3).toUpperCase(),
+      players: [
+        'Mehta',
+        'Rao',
+        'Patel',
+        'Kapoor',
+        'Singh',
+        'Das',
+        'Shah',
+        'Iyer',
+        'Ali',
+        'Roy',
+        'Jain',
+      ].map((s, j) => String.fromCharCode(65 + ((j + t * 11 + i) % 26)) + '. ' + s),
+    }))
+    const setup: Setup = {
+      ...emptySetup(),
+      teams,
+      title: a + ' vs ' + b,
+      tournament: cup,
+      venue,
+      format: format as Setup['format'],
+      overs: format === 'T10' ? 10 : format === 'ODI' ? 50 : 20,
+      openers: teams[0].players.slice(0, 2),
+      bowler: teams[1].players[0],
+      date: new Date(Date.now() + (i === 3 ? 86400000 : -3600000)).toISOString(),
+      featured: i === 0,
+      provider: 'template',
+    }
+    const board = blank(setup)
+    if (i !== 3) {
+      applyEvent(board, setup, { id: 0, at: 0, cmd: { kind: 'start' } })
+      for (let n = 0; n < (i === 4 ? 130 : [25, 73, 102][i]); n++) {
+        if (board.status === 'completed') break
+        cycle(board, setup, Date.now() - (140 - n) * 2500)
+      }
+    }
+    return { id: 'sample-' + (i + 1), setup, board }
+  })
+}
+async function migrate(db: DB) {
+  await db.transaction(async (q) => {
+    if (db.postgres) await q('SELECT pg_advisory_xact_lock(946103)')
+    for (const sql of migration) await q(sql)
+    await q('delete from visits where touched < $1', [Date.now() - 60 * 86400000])
+    if (!(await q('select id from fixtures where sample=true limit 1')).length)
+      for (const f of samples())
+        await q(
+          'insert into fixtures(id,setup,board,version,updated,draft,sample) values($1,$2,$3,1,$4,false,true) on conflict do nothing',
+          [f.id, JSON.stringify(f.setup), JSON.stringify(f.board), Date.now()],
+        )
+  })
+}
+export async function fixture(q: Query, id: string, lock = false): Promise<Fixture> {
+  const [v] = await q(
+    'select id,setup,board,version,updated::float8 updated,sample,draft from fixtures where id=$1' +
+      (lock ? ' for update' : ''),
+    [id],
+  )
+  requireRule(v, 'Match not found.', 404)
+  return v
+}
+async function permission(q: Query, id: string, user: Fan) {
+  if (user.role === 'admin') return 'admin'
+  const [r] = await q('select role from match_members where match_id=$1 and user_id=$2', [id, user.id])
+  requireRule(r && r.role !== 'viewer', 'Access denied.', 403)
+  return r.role as string
+}
+async function storeTeam(q: Query, t: Setup['teams'][number]) {
+  const [{ id }] = await q(
+    'insert into teams(id,name,code) values($1,$2,$3) on conflict(name) do update set code=excluded.code returning id',
+    [randomUUID(), t.name, t.code],
+  )
+  await q('update players set active=false where team_id=$1', [id])
+  const ids: string[] = []
+  for (const [i, name] of t.players.entries()) {
+    const [p] = await q(
+      'insert into players(id,team_id,name,position) values($1,$2,$3,$4) on conflict(team_id,name) do update set position=excluded.position,active=true returning id',
+      [randomUUID(), id, name, i],
+    )
+    ids.push(p.id)
+  }
+  return ids
+}
+function reduceLog(rows: any[]) {
+  const entries: Entry[] = []
+  for (const e of rows) {
+    if (e.action === 'record') entries.push({ id: e.version, at: +e.at, cmd: e.payload.cmd })
+    if (e.action === 'undo') entries.splice(-e.payload.target)
+    if (e.action === 'edit') {
+      const entry = entries.find((a) => a.id === e.payload.target)
+      if (entry) entry.cmd = e.payload.cmd
+    }
+  }
+  return entries
+}
+async function events(q: Query, id: string) {
+  return q(
+    'select version,action,payload,at::float8 at,u.name from scoring_events e join users u on u.id=e.actor where match_id=$1 order by version',
+    [id],
+  )
+}
+async function details(q: Query, f: Fixture, role: string) {
+  const rows = await events(q, f.id)
+  return { ...f, role, entries: reduceLog(rows), audit: rows.reverse() }
+}
+async function persist(q: Query, f: Fixture, rebuild: boolean) {
+  const { board: b, id } = f
+  if (rebuild) {
+    await q('delete from deliveries where match_id=$1', [id])
+    await q('delete from innings where match_id=$1', [id])
+  }
+  for (const [i, p] of b.periods.entries())
+    await q(
+      'insert into innings values($1,$2,$3) on conflict(match_id,num) do update set score=excluded.score',
+      [id, i + 1, JSON.stringify(p)],
+    )
+  for (const d of rebuild ? b.deliveries : b.deliveries.slice(-1))
+    await q(
+      'insert into deliveries values($1,$2,$3,$4) on conflict(match_id,event_id) do update set detail=excluded.detail',
+      [id, d.id, d.innings, JSON.stringify(d)],
+    )
+  await q('update fixtures set board=$1,version=$2,updated=$3 where id=$4', [
+    JSON.stringify(b),
+    f.version,
+    f.updated,
+    id,
+  ])
+}
+const param = (req: FastifyRequest) => (req.params as { id: string }).id
+const superOnly = (u: Fan) => requireRule(u.role === 'admin', 'Administrator access required.', 403)
+const envelope = z.object({
+  expected: z.number().int().positive(),
+  key: z.string().uuid(),
+  action: z.enum(['record', 'undo', 'edit']),
+  cmd: command.optional(),
+  target: z.number().int().positive().optional(),
+})
+export async function hosting(
+  app: FastifyInstance,
+  db: DB,
+  bus: Bus,
+  auth: (req: FastifyRequest) => Promise<Fan>,
+  writer: Writer,
+  interval: number,
+) {
+  await migrate(db)
+  const q = db.query
+  const health = metrics(app, db, bus, auth)
+  const lobby = (f: Fixture) => bus.publish({ type: 'listing', matchId: 'lobby', item: listing(f) })
+  async function announce(f: Fixture, action: string) {
+    const publicMatch = {
+      id: f.id,
+      version: f.version,
+      sample: f.sample,
+      setup: f.setup,
+      board: f.board,
+      updated: f.updated,
+    }
+    const { deliveries, ...board } = f.board
+    const delta = action === 'record' || action === 'sample'
+    await bus.publish({
+      type: 'revision',
+      matchId: f.id,
+      version: f.version,
+      action,
+      ...(delta
+        ? { board, updated: f.updated, count: deliveries.length, latest: deliveries.at(-1) }
+        : { fixture: publicMatch }),
+    })
+    await lobby(f)
+  }
+  app.get('/api/schedule', async () => {
+    const [demo] = await q("select state from matches where id='demo'")
+    return [
+      demoListing(demo.state),
+      ...(await q('select id,setup,board,sample,version from fixtures where not draft order by id')).map(
+        listing,
+      ),
+    ]
+  })
+  app.get('/api/matches/:id', async (req) => {
+    const f = await fixture(q, param(req))
+    requireRule(!f.draft, 'Match not found.', 404)
+    return f
+  })
+  app.get('/api/matches/:id/head-to-head', async (req) => {
+    const f = await fixture(q, param(req))
+    requireRule(!f.draft, 'Match not found.', 404)
+    if (f.sample) return []
+    return q(
+      `select id,setup->>'date' as date,board->>'result' as result from fixtures
+      where not draft and not sample and id<>$1 and board->>'status'='completed'
+      and setup->'teams'->0->>'name' in ($2,$3) and setup->'teams'->1->>'name' in ($2,$3)
+      order by updated desc limit 10`,
+      [f.id, ...f.setup.teams.map((t) => t.name)],
+    )
+  })
+  app.get('/api/matches/:id/balls', async (req) => {
+    const f = await fixture(q, param(req))
+    requireRule(!f.draft, 'Match not found.', 404)
+    const { since } = z
+      .object({ since: z.coerce.number().int().nonnegative().default(0) })
+      .parse(req.query)
+    return { version: f.version, balls: f.board.deliveries.filter((d) => d.id > since) }
+  })
+  app.get('/api/admin', async (req) => {
+    const u = await auth(req),
+      root = u.role === 'admin'
+    const matches = await q(
+      "select id,setup,board,version,draft,sample,updated::float8 updated from fixtures where not sample and ($1 or id in (select match_id from match_members where user_id=$2 and role!='viewer')) order by updated desc",
+      [root, u.id],
+    )
+    const teams = root
+      ? await q(
+          'select t.name,t.code,json_agg(p.name order by p.position) players from teams t join players p on p.team_id=t.id and p.active group by t.id order by t.name',
+        )
+      : []
+    return {
+      matches,
+      library: {
+        teams,
+        tournaments: root
+          ? (await q('select name from tournaments order by name')).map((v) => v.name)
+          : [],
+      },
+      health: root
+        ? { ...health(), ai: writer.ready() ? 'ready' : 'fallback', gemini: !!writer.key }
+        : {},
+    }
+  })
+  app.post('/api/admin/teams', async (req) => {
+    superOnly(await auth(req))
+    const t = team.parse(req.body)
+    await db.transaction((tx) => storeTeam(tx, t))
+    return { ok: true }
+  })
+  app.post('/api/admin/tournaments', async (req) => {
+    superOnly(await auth(req))
+    const { name } = z.object({ name: z.string().trim().min(1).max(100) }).parse(req.body)
+    await q('insert into tournaments values($1,$2) on conflict do nothing', [randomUUID(), name])
+    return { ok: true }
+  })
+  app.post('/api/admin/matches', async (req) => {
+    const u = await auth(req)
+    superOnly(u)
+    const input = z
+      .object({
+        setup,
+        id: z.string().uuid().optional(),
+        expected: z.number().int().positive().optional(),
+        publish: z.boolean(),
+      })
+      .parse(req.body)
+    const id = input.id || randomUUID(),
+      c = input.setup
+    if (input.publish) validate(c)
+    const f = await db.transaction(async (tx) => {
+      let version = 1
+      if (input.id) {
+        const old = await fixture(tx, id, true)
+        requireRule(
+          old.draft && old.version === input.expected,
+          'Draft changed. Reload before saving.',
+          409,
+        )
+        version = old.version + 1
+      }
+      let cup = null
+      if (input.publish)
+        cup = (
+          await tx(
+            'insert into tournaments values($1,$2) on conflict(name) do update set name=excluded.name returning id',
+            [randomUUID(), c.tournament],
+          )
+        )[0].id
+      await tx(
+        'insert into fixtures values($1,$2,$3,$4,$5,$6,false,$7,$8) on conflict(id) do update set setup=excluded.setup,board=excluded.board,updated=excluded.updated,draft=excluded.draft,version=excluded.version,tournament_id=excluded.tournament_id',
+        [
+          id,
+          JSON.stringify(c),
+          JSON.stringify(blank(c)),
+          version,
+          Date.now(),
+          !input.publish,
+          u.id,
+          cup,
+        ],
+      )
+      if (input.publish)
+        for (const [side, t] of c.teams.entries()) {
+          const players = await storeTeam(tx, t)
+          for (const [i, key] of players.slice(0, c.size).entries())
+            await tx('insert into playing_elevens values($1,$2,$3,$4)', [id, key, side, i])
+        }
+      await tx('insert into scoring_events values($1,$2,$3,$4,$5,$6,$7)', [
+        id,
+        version,
+        u.id,
+        input.publish ? 'publish' : 'draft',
+        JSON.stringify({ setup: c }),
+        Date.now(),
+        randomUUID(),
+      ])
+      return fixture(tx, id)
+    })
+    if (!f.draft) await lobby(f)
+    return f
+  })
+  app.get('/api/admin/matches/:id', async (req) => {
+    const id = param(req),
+      user = await auth(req)
+    return db.transaction(async (tx) => {
+      const role = await permission(tx, id, user)
+      const f = await fixture(tx, id, true)
+      requireRule(!f.sample, 'Automatic sample.', 403)
+      return details(tx, f, role)
+    })
+  })
+  app.post('/api/admin/matches/:id/members', async (req) => {
+    const id = param(req),
+      u = await auth(req)
+    const { email, role } = z
+      .object({
+        email: z.string().trim().toLowerCase().email(),
+        role: z.enum(['scorer', 'manager', 'viewer']),
+      })
+      .parse(req.body)
+    await db.transaction(async (tx) => {
+      const f = await fixture(tx, id, true)
+      requireRule(!f.sample && !f.draft, 'Publish a match first.')
+      const r = await permission(tx, id, u)
+      requireRule(
+        r === 'admin' || (r === 'manager' && role !== 'manager'),
+        'Only an administrator can grant this role.',
+        403,
+      )
+      const [target] = await tx('select id,role from users where email=$1', [email])
+      requireRule(target && target.role === 'fan', 'Registered fan required.', 404)
+      if (r === 'manager')
+        requireRule(
+          !(
+            await tx("select 1 from match_members where match_id=$1 and user_id=$2 and role='manager'", [
+              id,
+              target.id,
+            ])
+          ).length,
+          'Only an administrator can change managers.',
+          403,
+        )
+      await tx(
+        'insert into match_members values($1,$2,$3) on conflict(match_id,user_id) do update set role=excluded.role',
+        [id, target.id, role],
+      )
+      await tx('insert into access_log values($1,$2,$3,$4,$5,$6)', [
+        randomUUID(),
+        id,
+        u.id,
+        target.id,
+        role,
+        Date.now(),
+      ])
+    })
+    return { ok: true }
+  })
+  app.post('/api/admin/matches/:id/events', async (req) => {
+    const id = param(req),
+      u = await auth(req),
+      input = envelope.parse(req.body)
+    requireRule(await bus.allow('score:' + u.id, 120, 60000), 'Scoring too quickly. Please wait.', 429)
+    const { action, cmd, target, key, expected } = input
+    const out = await db.transaction(async (tx) => {
+      const f = await fixture(tx, id, true),
+        role = await permission(tx, id, u)
+      requireRule(!f.draft && !f.sample, 'Only published manual matches can be scored.', 403)
+      const [sent] = await tx(
+        'select actor,action,payload from scoring_events where match_id=$1 and request_id=$2',
+        [id, key],
+      )
+      if (sent) {
+        requireRule(
+          sent.actor === u.id &&
+            sent.action === action &&
+            isDeepStrictEqual(sent.payload.cmd, cmd) &&
+            sent.payload.target === target,
+          'Request key already used.',
+          409,
+        )
+        return { value: await details(tx, f, role), changed: false }
+      }
+      requireRule(
+        expected === f.version,
+        'Another scorer updated the match. Check the latest score.',
+        409,
+      )
+      const rows = await events(tx, id),
+        entries = reduceLog(rows)
+      if (action !== 'undo') requireRule(cmd, 'Missing command.')
+      if (action === 'undo') requireRule(target && target <= entries.length, 'Invalid undo count.')
+      if (role === 'scorer') {
+        const restricted = ['abandon', 'draw', 'declare', 'forfeit', 'target']
+        requireRule(
+          !(cmd && restricted.includes(cmd.kind)) &&
+            !(action === 'undo' && entries.slice(-target!).some((e) => restricted.includes(e.cmd.kind))),
+          'A match administrator must approve this change.',
+          403,
+        )
+      }
+      if (action === 'edit')
+        requireRule(
+          target && entries.some((a) => a.id === target && a.cmd.kind === cmd?.kind),
+          'Invalid correction.',
+        )
+      const at = Date.now(),
+        version = f.version + 1
+      if (action === 'record') applyEvent(f.board, f.setup, { cmd: cmd!, id: version, at })
+      else
+        f.board = project(
+          f.setup,
+          reduceLog([...rows, { action, payload: { cmd, target }, at, version }]),
+        )
+      f.version = version
+      f.updated = at
+      await tx('insert into scoring_events values($1,$2,$3,$4,$5,$6,$7)', [
+        id,
+        version,
+        u.id,
+        action,
+        JSON.stringify({ cmd, target }),
+        at,
+        key,
+      ])
+      await persist(tx, f, action !== 'record')
+      return { value: await details(tx, f, role), changed: true }
+    })
+    if (out.changed) {
+      const f = out.value
+      await announce(f, action)
+      const d = f.board.deliveries.find((v) => v.id === (action === 'edit' ? target : f.version))
+      if (
+        d &&
+        d === f.board.deliveries.at(-1) &&
+        !d.cmd.note &&
+        f.setup.provider !== 'template' &&
+        f.setup.language !== 'hi'
+      )
+        void writeComment(db, bus, writer, f, d).catch(() =>
+          console.warn('Commentary fallback retained'),
+        )
+    }
+    return out.value
+  })
+  let ticking = false
+  const timer = interval
+    ? setInterval(async () => {
+        if (ticking) return
+        ticking = true
+        try {
+          for (const { id } of await q(
+            "select id from fixtures where sample and id in ('sample-1','sample-2','sample-3') and updated<=$1",
+            [Date.now() - interval],
+          )) {
+            const f = await db.transaction(async (tx) => {
+              const row = await fixture(tx, id, true)
+              if (Date.now() - row.updated < interval) return
+              if (row.board.status === 'completed') {
+                row.board = blank(row.setup)
+                applyEvent(row.board, row.setup, { id: 0, cmd: { kind: 'start' }, at: Date.now() })
+              }
+              cycle(row.board, row.setup, Date.now())
+              row.version++
+              row.updated = Date.now()
+              await tx('update fixtures set board=$1,version=$2,updated=$3 where id=$4', [
+                JSON.stringify(row.board),
+                row.version,
+                row.updated,
+                id,
+              ])
+              return row
+            })
+            if (f) await announce(f, 'sample')
+          }
+        } catch {
+          console.warn('Sample update deferred')
+        } finally {
+          ticking = false
+        }
+      }, interval)
+    : null
+  return () => {
+    if (timer) clearInterval(timer)
+  }
+}

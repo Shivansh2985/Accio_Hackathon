@@ -4,7 +4,7 @@ self.addEventListener('install', (event) =>
     (async () => {
       const cache = await caches.open(version)
       await cache.addAll(SHELL_FILES)
-      await self.skipWaiting()
+      if (!self.registration.active) await self.skipWaiting()
     })(),
   ),
 )
@@ -40,5 +40,9 @@ self.addEventListener('push', (event) =>
 )
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  event.waitUntil(clients.openWindow('/'))
+  event.waitUntil(clients.openWindow('/#/match/demo'))
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'activate') event.waitUntil(self.skipWaiting())
 })

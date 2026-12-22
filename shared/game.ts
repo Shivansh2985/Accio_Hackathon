@@ -63,6 +63,7 @@ export function innings(index: number) {
       wickets: 0,
       balls: 0,
       maidens: 0,
+      streak: 0,
     })),
     highlights: [] as string[],
     summary: '',
@@ -115,6 +116,11 @@ export function applyBall(previous: State, input: Outcome, timestamp = Date.now(
   c.runs += runs
   c.extras += extras
   c.partnership += runs
+  const milestones: string[] = []
+  for (const mark of [50, 100]) {
+    if (batter.runs < mark && batter.runs + bat >= mark)
+      milestones.push(mark === 50 ? 'Fifty' : 'Hundred')
+  }
   batter.runs += bat
   if (extra !== 'wd') batter.balls++
   if (bat === 4) batter.fours++
@@ -127,6 +133,9 @@ export function applyBall(previous: State, input: Outcome, timestamp = Date.now(
     c.legalBalls++
     bowler.balls++
   }
+  // Follow a bowler across overs. Run-outs do not count towards their hat-trick.
+  bowler.streak = wicket && wicket !== 'run out' ? (bowler.streak ?? 0) + 1 : 0
+  if (bowler.streak === 3) milestones.push('Hat-trick')
   if (wicket) {
     batter.out = wicket + (wicket === 'run out' ? '' : ' b ' + bowler.name)
     c.partnership = 0
@@ -174,6 +183,7 @@ export function applyBall(previous: State, input: Outcome, timestamp = Date.now(
     wicket,
     overEnd,
     inningsEnd: c.ended,
+    milestones,
     timestamp,
     score: {
       runs: c.runs,

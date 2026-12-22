@@ -102,6 +102,7 @@ strong {
 }
 header {
   background: var(--navy);
+  padding-top: env(safe-area-inset-top);
   color: white;
 }
 .bar,
@@ -195,15 +196,15 @@ header {
   height: 38px;
 }
 .hero {
-  margin: 24px 0 20px;
-  border-radius: 18px;
+  margin: 0;
+  border-radius: 0;
   background:
     linear-gradient(90deg, #07172ff9 0%, #071830eb 22%, #071a35a3 40%, #07172f08 76%),
     linear-gradient(0deg, #061529db, transparent 43%),
-    url('/stadium.jpg') center 46% / cover;
+    var(--scenery, none) center 46% / cover #0b2140;
   color: white;
   position: relative;
-  padding: 24px 32px 25px;
+  padding: 20px 28px;
   isolation: isolate;
   box-shadow: 0 3px 6px #0e203410;
 }
@@ -257,7 +258,7 @@ header {
   margin-left: 3px;
 }
 .scores {
-  margin: 14px 0 12px;
+  margin: 9px 0;
   display: grid;
   gap: 3px;
 }
@@ -348,7 +349,7 @@ em {
   font-size: 16px;
   font-weight: 640;
   letter-spacing: -0.025em;
-  margin-top: 15px;
+  margin-top: 10px;
 }
 .over {
   position: absolute;
@@ -417,7 +418,7 @@ em {
   grid-template-columns: minmax(0, 1.94fr) minmax(325px, 1fr);
   gap: 20px;
   align-items: start;
-  margin-bottom: 60px;
+  margin-bottom: 22px;
 }
 .maincol,
 aside {
@@ -554,7 +555,7 @@ aside {
   justify-content: space-between;
 }
 .feed .heading {
-  padding: 17px 23px;
+  padding: 11px 23px;
   border-bottom: 1px solid var(--line);
 }
 .feed h2 svg,
@@ -809,7 +810,7 @@ dialog {
   border: 0;
   color: var(--ink);
   width: min(92%, 420px);
-  border-radius: 18px;
+  border-radius: 0;
   box-shadow: 0 25px 70px #08173533;
 }
 dialog::backdrop {
@@ -934,7 +935,6 @@ dialog::backdrop {
     width: 32px;
   }
   .hero {
-    margin: 16px 0;
     background-position:
       center,
       center,
@@ -1001,12 +1001,7 @@ dialog::backdrop {
     display: none;
   }
   .hero {
-    padding: 16px 17px 0;
-    background-image:
-      linear-gradient(90deg, #081833f5, #081833a1 54%, #04132426),
-      linear-gradient(0deg, #071730 4%, transparent 57%), url('/stadium.jpg');
-    border-radius: 14px;
-    margin: 12px 0;
+    padding: 11px 15px 0;
   }
   .venue {
     display: none;
@@ -1021,10 +1016,10 @@ dialog::backdrop {
   }
   .scores {
     gap: 0;
-    margin: 10px 0;
+    margin: 5px 0;
   }
   .team {
-    height: 36px;
+    height: 31px;
     gap: 9px;
   }
   .team svg {
@@ -1050,7 +1045,7 @@ dialog::backdrop {
   }
   .situation {
     font-size: 14px;
-    margin-top: 11px;
+    margin-top: 5px;
   }
   .over {
     position: static;
@@ -1059,10 +1054,9 @@ dialog::backdrop {
     box-shadow: none;
     border: 0;
     border-top: 1px solid #ffffff38;
-    margin-top: 13px;
-    padding: 12px 0;
+    margin-top: 8px;
+    padding: 8px 0;
     backdrop-filter: none;
-    flex-wrap: wrap;
     gap: 5px;
   }
   .over > span:first-child {
@@ -1093,7 +1087,7 @@ dialog::backdrop {
     padding: 0 10px;
   }
   .tabs button {
-    height: 60px;
+    height: 50px;
     flex-direction: column;
     gap: 5px;
     font-size: 11px;
@@ -1135,7 +1129,7 @@ dialog::backdrop {
     font-size: 16px;
   }
   .feed .heading {
-    padding: 13px 15px;
+    padding: 8px 15px;
   }
   .filter select {
     font-size: 12px;
@@ -1187,37 +1181,801 @@ dialog::backdrop {
     transition: none !important;
   }
 }
-.compact {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 4;
-  background: var(--navy);
-  color: white;
+
+/* Score and latest delivery stay in the same viewport as the independently scrolling feed. */
+:root {
+  --header: 72px;
+  --gutter: 16px;
+}
+html[data-scenery='on'] {
+  --scenery: url('/stadium.jpg');
+}
+main.wrap {
+  padding-top: var(--gutter);
+  padding-bottom: calc(var(--gutter) + env(safe-area-inset-bottom));
+}
+main.is-live {
+  display: grid;
+  grid-template-rows: max-content minmax(245px, 1fr);
+  gap: var(--gutter);
+  height: calc(100dvh - var(--header) - env(safe-area-inset-top));
+  min-height: min-content;
+}
+.is-live .grid {
+  margin: 0;
+  min-height: 0;
+}
+.tab0 .maincol,
+.tab0 .live {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.tab0 .maincol {
   width: 100%;
-  height: 48px;
-  box-shadow: 0 3px 10px #09183126;
-  gap: 9px;
+}
+.tabs {
+  flex: none;
+}
+.pinned {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 3;
+  border-radius: 17px;
+  overflow: hidden;
+  background: var(--navy);
+  box-shadow:
+    0 2px 6px #13264812,
+    0 0 0 1px #15253a0a;
+  align-self: start;
+}
+main:not(.is-live) .pinned {
+  margin-bottom: var(--gutter);
+}
+.rates span + span {
+  border-left: 1px solid #ffffff66;
+  padding-left: 13px;
+  margin-left: 5px;
+}
+.rates b {
+  margin-left: 3px;
+}
+.situation b {
+  font-size: 11px;
+  padding: 3px 6px;
+  margin-left: 8px;
+  background: var(--lime);
+  color: var(--navy);
+  border-radius: 5px;
+}
+.dots {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: min(42vw, 370px);
+}
+.players {
+  display: flex;
+  width: 100%;
+  background: #102644;
+  justify-content: flex-start;
+  color: #e4edff;
+  border-top: 1px solid #ffffff1f;
+  padding: 14px 28px;
+  gap: 25px;
+  text-align: left;
   font-size: 14px;
 }
-.compact svg {
-  width: 23px;
-  border-radius: 2px;
+.players > span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
-.compact span {
-  color: var(--lime);
+.players > span + span {
+  border-left: 1px solid #ffffff38;
+  padding-left: 25px;
+}
+.players strong {
+  color: white;
+  font-weight: 700;
+}
+.players small {
+  color: #b8c9df;
+  font-weight: 500;
+  font-size: 13px;
+}
+.players .bat {
+  height: 10px;
+  width: 5px;
+  background: var(--lime);
+  margin: 1px 0 0 9px;
+}
+.players .bat:after {
+  height: 4px;
+  top: -3px;
+  left: 1.5px;
+}
+.players svg {
+  margin-left: auto;
+  color: #c9d7ec;
+  flex: none;
+}
+.players .bowling:before {
+  content: 'Bowler';
+  font-weight: 450;
   font-size: 12px;
-  margin-left: 6px;
+  color: #b8c9df;
+}
+.detail .stats {
+  margin: 22px -16px 0;
+}
+.detail .stats td,
+.detail .stats th {
+  font-size: 12px;
+}
+.detail .stats tr > :first-child {
+  padding-left: 6px;
+  white-space: normal;
+}
+.detail .stats tr > :last-child {
+  padding-right: 5px;
+}
+.latest {
+  --accent: #087b51;
+  --tint: #e7f7ee;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: white;
+  padding: 14px 28px;
+  min-height: 78px;
+  isolation: isolate;
+}
+.latest[data-event='four'] {
+  --accent: #1366c8;
+  --tint: #e2f0ff;
+}
+.latest[data-event='six'] {
+  --accent: #7033c9;
+  --tint: #f0e7ff;
+}
+.latest[data-event='wicket'],
+.latest[data-event='hat-trick'] {
+  --accent: #ca243d;
+  --tint: #ffe6e8;
+}
+.latest[data-event='win'],
+.latest[data-event='fifty'],
+.latest[data-event='hundred'] {
+  --accent: #92540a;
+  --tint: #fff1c7;
+}
+.latest[data-event='innings'] {
+  --accent: #27558b;
+  --tint: #e5eff9;
+}
+.latestHead {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  color: var(--sub);
+  font-size: 13px;
+}
+.latestHead strong,
+.milestone {
+  display: inline-flex;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border-radius: 5px;
+  background: var(--tint);
+  color: var(--accent);
+  padding: 4px 7px;
+  font-weight: 770;
+}
+.latestHead b {
+  color: var(--ink);
+  font-weight: 670;
+}
+.latestHead span {
+  border-left: 1px solid #d5dce5;
+  padding-left: 10px;
+}
+.latest p {
+  font-size: 15px;
+  font-weight: 550;
+  letter-spacing: -0.018em;
+  margin-top: 4px;
+  line-height: 1.4;
+}
+.stamp {
+  position: relative;
+  flex: none;
+}
+.stamp .marker {
+  width: 43px;
+  height: 43px;
+  font-size: 19px;
+}
+.stamp .marker[class$='b'],
+.stamp .marker[class$='wd'] {
+  font-size: 13px;
+}
+.stamp .marker:not(.m4, .m6, .mW) {
+  background: #edf2f7;
+}
+.feed {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.history {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+  overflow-anchor: none;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #c8d1df transparent;
+}
+.history:focus-visible {
+  outline: 2px solid #4c93ff;
+  outline-offset: -3px;
+}
+.history article {
+  padding-block: 15px;
+}
+.history .more {
+  padding-bottom: 68px;
+}
+.milestone {
+  display: inline-block;
+  background: #f1eaff;
+  color: #543d9a;
+  margin-top: 6px;
+}
+.jump {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #0b2342;
+  color: white;
+  border-radius: 30px;
+  padding: 11px 17px;
+  white-space: nowrap;
+  font-size: 13px;
+  box-shadow: 0 4px 12px #08183535;
+}
+.jump span {
+  color: var(--lime);
 }
 html {
-  scroll-padding-top: 52px;
+  scroll-padding-top: 340px;
 }
-@media (max-width: 390px) {
-  .compact {
+.skeleton {
+  max-width: 900px;
+  margin: 0 auto 20px;
+  display: grid;
+  gap: 10px;
+}
+.skeleton i {
+  height: 64px;
+  background: #e1e7ef;
+  border-radius: 12px;
+}
+.skeleton i:first-child {
+  height: 175px;
+}
+.skeleton i:last-child {
+  width: 65%;
+}
+@media (max-width: 1050px) {
+  .players {
+    gap: 18px;
+    padding: 13px 22px;
+  }
+  .players > span + span {
+    padding-left: 18px;
+  }
+  .dots {
+    gap: 5px;
+    max-width: 28vw;
+  }
+}
+@media (max-width: 860px) {
+  :root {
+    --header: 62px;
+    --gutter: 12px;
+  }
+  .players {
+    font-size: 13px;
+    gap: 12px;
+  }
+  .players > span {
+    gap: 7px;
+  }
+  .players > span + span {
+    padding-left: 12px;
+  }
+  .players .bowling:before {
+    display: none;
+  }
+  .latest {
+    padding: 13px 19px;
+  }
+  .dots {
+    max-width: 25vw;
+  }
+}
+@media (max-width: 700px) {
+  :root {
+    --header: 60px;
+    --gutter: 10px;
+  }
+  .pinned {
+    border-radius: 13px;
+  }
+  .hero {
+    background-position:
+      center,
+      center,
+      68% center;
+  }
+  .team b {
+    font-size: 17px;
+    min-width: 41px;
+  }
+  .team.active strong {
+    font-size: 25px;
+  }
+  .team strong {
+    font-size: 20px;
+  }
+  .team .bat {
+    display: none;
+  }
+  .team svg {
+    width: 25px;
+  }
+  .team span,
+  .team .yet {
     font-size: 12px;
   }
-  .compact span {
+  .hero {
+    background-image:
+      linear-gradient(90deg, #081833ea, #08183370 65%, #081833aa),
+      linear-gradient(0deg, #071730 4%, transparent 57%), var(--scenery, none);
+  }
+  .rates {
+    position: absolute;
+    top: 39px;
+    right: 15px;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
     font-size: 11px;
+  }
+  .rates span + span {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .rates b {
+    font-size: 12px;
+  }
+  .dots {
+    max-width: none;
+    flex: 1;
+    gap: 4px;
+  }
+  .over .marker {
+    width: 22px;
+    height: 22px;
+    font-size: 11px;
+  }
+  .over .marker[class$='b'],
+  .over .marker[class$='wd'] {
+    font-size: 9px;
+  }
+  .players {
+    font-size: 12px;
+    gap: 0;
+    padding: 9px 13px;
+    justify-content: space-between;
+  }
+  .players > span {
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+  .players > span + span {
+    padding-left: 12px;
+  }
+  .players > span:first-child {
+    flex: 0.93;
+  }
+  .players strong {
+    font-size: 13px;
+  }
+  .players small {
+    font-size: 11px;
+  }
+  .players svg {
+    margin: 0;
+  }
+  .latest {
+    gap: 13px;
+    padding: 10px 14px;
+    min-height: 80px;
+  }
+  .latestHead {
+    font-size: 11px;
+    gap: 8px;
+  }
+  .latestHead strong {
+    font-size: 10px;
+    padding: 3px 6px;
+  }
+  .latestHead span {
+    padding-left: 8px;
+  }
+  .latest p {
+    font-size: 13px;
+    line-height: 1.38;
+  }
+  .stamp .marker {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+  }
+  .history article {
+    padding-block: 13px;
+  }
+  .filter select {
+    min-height: 34px;
+  }
+  .badge.muted {
+    font-size: 9px;
+  }
+  .situation {
+    font-size: 13px;
+  }
+}
+@media (max-width: 370px) {
+  main.wrap {
+    padding-inline: 8px;
+  }
+  .team {
+    gap: 6px;
+  }
+  .rates {
+    right: 11px;
+  }
+  .team.active strong {
+    font-size: 23px;
+  }
+  .players > span + span {
+    padding-left: 8px;
+  }
+  .over .marker {
+    width: 20px;
+    height: 20px;
+  }
+  .players {
+    padding-inline: 10px;
+  }
+  .latestHead {
+    gap: 6px;
+  }
+}
+@media (max-height: 680px) {
+  .hero {
+    padding: 9px 15px 0;
+  }
+  .venue,
+  .hero .over {
+    display: none;
+  }
+  .meta {
+    font-size: 11px;
+  }
+  .scores {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin: 6px 0;
+  }
+  .hero .team {
+    height: 24px;
+    gap: 5px;
+  }
+  .team b,
+  .team .yet,
+  .team span {
+    min-width: 0;
+    font-size: 12px;
+    margin: 0;
+  }
+  .team strong,
+  .team.active strong {
+    font-size: 17px;
+  }
+  .team svg {
+    width: 19px;
+  }
+  .team .bat {
+    display: none;
+  }
+  .rates {
+    position: static;
+    flex-direction: row;
+    gap: 10px;
+    font-size: 11px;
+  }
+  .situation {
+    font-size: 12px;
+    margin: 5px 0 9px;
+  }
+  .latest {
+    padding-block: 8px;
+    min-height: 65px;
+  }
+  .players {
+    padding-block: 7px;
+  }
+  html {
+    scroll-padding-top: 260px;
+  }
+}
+@media (max-height: 480px) {
+  :root {
+    --header: 44px;
+    --gutter: 6px;
+  }
+  .bar {
+    height: 44px;
+  }
+  .hero .meta {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+  }
+  .hero .meta > :not(.badge),
+  .hero .rates,
+  .situation,
+  .players {
+    display: none;
+  }
+  .hero {
+    padding: 4px 110px 4px 14px;
+  }
+  .latest {
+    min-height: 54px;
+    padding: 6px 14px;
+  }
+  .feed .heading {
+    padding-block: 2px;
+  }
+  .latest p {
+    margin-top: 1px;
+    font-size: 12px;
+  }
+  .tabs button {
+    height: 40px;
+    flex-direction: row;
+    font-size: 12px;
+  }
+  .tabs button svg {
+    display: none;
+  }
+  html {
+    scroll-padding-top: 105px;
+  }
+}
+
+@media (max-height: 480px) and (max-width: 430px) {
+  .hero {
+    padding-right: 10px;
+  }
+  .hero .meta {
+    position: static;
+  }
+}
+/* Decorations run only after a fresh, timely live delivery. Text is immediately legible. */
+.arrived .latestText {
+  animation: entry 0.22s ease-out;
+}
+.changed {
+  animation: score-change 0.38s ease-out;
+  transform-origin: left center;
+}
+.arrived .marker {
+  animation: score-pop 0.34s ease-out;
+}
+.arrived:not([data-event='standard'])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(100deg, var(--tint), transparent 84%);
+  transform-origin: left;
+  animation: sweep 1s ease-out both;
+}
+.arrived[data-event='four']:after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  background: var(--accent);
+  transform-origin: left;
+  animation: boundary 0.85s ease-out both;
+}
+.arrived:is([data-event='six'], [data-event='win'], [data-event='hundred'], [data-event='fifty'])
+  .latestHead
+  strong {
+  animation: celebrate 0.65s ease-out;
+}
+.arrived:is([data-event='wicket'], [data-event='hat-trick']) .marker {
+  animation: stumps 0.5s ease-out;
+}
+.arrived[data-event='innings'] .latestHead strong {
+  animation: break-in 0.5s ease-out;
+}
+.sparks,
+.sparks i {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sparks i:before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  background: var(--accent);
+  height: 7px;
+  width: 3px;
+  border-radius: 3px;
+  animation: burst 0.65s ease-out both;
+}
+.sparks i:nth-child(2n):before {
+  background: #e6a319;
+  animation-delay: 0.06s;
+}
+@keyframes entry {
+  from {
+    transform: translateY(3px);
+  }
+}
+@keyframes score-change {
+  30% {
+    transform: translateY(-2px);
+    color: var(--lime);
+  }
+}
+@keyframes score-pop {
+  35% {
+    transform: scale(1.09);
+  }
+}
+@keyframes sweep {
+  0% {
+    transform: scaleX(0.12);
+    opacity: 0.7;
+  }
+  45% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes boundary {
+  0% {
+    transform: scaleX(0);
+  }
+  65% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes celebrate {
+  0% {
+    transform: scale(0.88);
+  }
+  32% {
+    transform: scale(1.14) rotate(-3deg);
+  }
+  70% {
+    transform: scale(0.98);
+  }
+}
+@keyframes stumps {
+  20% {
+    transform: translateX(-3px) rotate(-12deg);
+  }
+  50% {
+    transform: translateX(3px) rotate(10deg);
+  }
+  80% {
+    transform: translateX(-1px) rotate(-4deg);
+  }
+}
+@keyframes break-in {
+  from {
+    transform: translateX(-6px);
+  }
+}
+@keyframes burst {
+  from {
+    transform: translateY(2px) scaleY(0.5);
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-14px) scaleY(0.25);
+    opacity: 0;
+  }
+}
+.live > .feed,
+.live > .room,
+.live > section,
+.tab3 .predict,
+.tab4 .ask,
+dialog[open] {
+  animation: entry 0.18s ease-out;
+}
+.tabs button[aria-pressed='true']:after {
+  animation: slide 0.18s ease-out;
+}
+@keyframes slide {
+  from {
+    transform: scaleX(0.25);
+  }
+}
+@media (hover: hover) {
+  .players:hover {
+    background: #183456;
+  }
+  .history article:hover {
+    background: #f8fafc;
+  }
+}
+button:active:not(:disabled, .jump) {
+  transform: scale(0.985);
+}
+html:not([data-motion='on']) *,
+html:not([data-motion='on']) *::before,
+html:not([data-motion='on']) *::after {
+  animation: none !important;
+  transition: none !important;
+}
+html:not([data-motion='on']) button:active {
+  transform: none;
+}
+html:not([data-motion='on']) .jump:active {
+  transform: translateX(-50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }

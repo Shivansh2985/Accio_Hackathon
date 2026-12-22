@@ -54,6 +54,7 @@ export async function openDb(path: string) {
   })
   return {
     query,
+    postgres: !!pool,
     transaction,
     close: async () => {
       await pool?.end()

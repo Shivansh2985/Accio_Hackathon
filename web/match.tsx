@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { memo, useState, useRef } from 'react'
 import {
   ChevronDown,
   MapPin,
@@ -8,10 +8,11 @@ import {
   Target,
   Sparkles,
   Activity,
+  ArrowUp,
   ChevronRight,
 } from 'lucide-react'
 import { teams, overs, rate, type Ball, type Card } from '../shared/game'
-import type { Centre } from './data'
+import { api, type Centre } from './data'
 export function Flag({ india }: { india: boolean }) {
   return india ? (
     <svg viewBox="0 0 36 24" aria-hidden="true">
@@ -58,75 +59,139 @@ function Marker({ b }: { b?: Ball }) {
   const value = !b ? '' : b.wicket ? 'W' : b.extra ? b.runs + b.extra : b.runs
   return <span className={'marker m' + value}>{value}</span>
 }
-export function Banner({ data, status }: { data: Centre; status: string }) {
+function deliveryTitle(b: Ball) {
+  const ending = b.inningsEnd ? (b.innings === 1 ? 'Innings break' : 'Match over') : ''
+  const milestone = b.milestones?.[0]
+  const result = b.wicket ? 'Wicket' : b.bat === 6 ? 'Six' : b.bat === 4 ? 'Four' : ''
+  return { ending, milestone, result }
+}
+function Latest({ ball: b, animated, winner }: { ball: Ball; animated: boolean; winner: string }) {
+  const { ending, milestone, result } = deliveryTitle(b)
+  const title = winner || ending || milestone || result || 'Latest ball'
+  const kind = winner
+    ? 'win'
+    : ending
+      ? 'innings'
+      : milestone?.toLowerCase() || result.toLowerCase() || 'standard'
+  const special = milestone === 'Hat-trick' ? b.bowler : milestone ? b.striker : ''
+  return (
+    <div
+      key={b.seq}
+      data-event={kind}
+      data-seq={b.seq}
+      className={'latest ' + (animated ? 'arrived' : '')}
+    >
+      <div className="stamp">
+        <Marker b={b} />
+        {animated && ['win', 'six', 'fifty', 'hundred', 'hat-trick'].includes(kind) && (
+          <span aria-hidden="true" className="sparks">
+            {Array.from({ length: 10 }, (_, i) => (
+              <i key={i} style={{ transform: 'rotate(' + i * 36 + 'deg)' }} />
+            ))}
+          </span>
+        )}
+      </div>
+      <div className="latestText">
+        <div className="latestHead">
+          <strong>{title}</strong>
+          <b>
+            {b.over - 1}.{b.ballInOver}
+          </b>
+          <span>{special || b.bowler.split(' ').at(-1) + ' to ' + b.striker.split(' ').at(-1)}</span>
+        </div>
+        <p>{b.commentary}</p>
+      </div>
+    </div>
+  )
+}
+export function Banner({
+  data,
+  status,
+  freshSeq,
+  onDetails,
+}: {
+  data: Centre
+  status: string
+  freshSeq: number | null
+  onDetails: () => void
+}) {
   const { state: s, balls } = data
   const c = s.cards.at(-1)!,
     last = balls[0]
+  // A ball carries its own authoritative score, even ahead of the next full card.
+  const score = last?.score ?? c
+  const innings = last?.innings ?? s.innings
   const over = balls
-    .filter((b) => b.loop === s.loop && b.innings === s.innings && b.over === c.overRuns.length)
+    .filter((b) => b.loop === last.loop && b.innings === innings && b.over === last.over)
     .reverse()
-  const left = 120 - c.legalBalls,
-    need = s.cards[0].runs + 1 - c.runs
+  const left = 120 - score.legalBalls,
+    target = s.cards[0].runs + 1,
+    need = target - score.runs
+  const ended = last?.inningsEnd ?? c.ended
+  const winner =
+    innings === 2 && ended ? (need <= 0 ? 'Australia win' : need === 1 ? 'Match tied' : 'India win') : ''
   const line =
-    s.innings === 1
-      ? c.ended
-        ? 'Australia need ' + (c.runs + 1) + ' runs to win'
+    innings === 1
+      ? ended
+        ? 'Australia need ' + (score.runs + 1) + ' runs to win'
         : 'India are batting first'
-      : c.ended
+      : ended
         ? need <= 0
-          ? 'Australia won by ' + (10 - c.wickets) + ' wickets'
+          ? 'Australia won by ' + (10 - score.wickets) + ' wickets'
           : need === 1
             ? 'Match tied'
             : 'India won by ' + (need - 1) + ' runs'
-        : 'Australia need ' + need + ' runs from ' + left + ' balls'
-  const hero = useRef<HTMLElement>(null)
-  const [compact, setCompact] = useState(false)
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) =>
-      setCompact(entry.boundingClientRect.bottom < 0),
-    )
-    observer.observe(hero.current!)
-    return () => observer.disconnect()
-  }, [])
+        : 'Australia need ' + need + ' from ' + left + ' balls'
+  const animated = last?.seq === freshSeq
+  const pair = [c.batters[c.striker], c.batters[c.partner]]
+  const bowler = c.bowlers[(c.overRuns.length - 1) % c.bowlers.length]
+  const overTotal = over.reduce((n, b) => n + b.runs, 0)
   return (
-    <>
-      {compact && (
-        <button className="compact" onClick={() => window.scrollTo({ top: 0 })}>
-          <Flag india={s.innings === 1} />
-          {c.team} {c.runs}/{c.wickets} ({c.overs}){' '}
-          <span>
-            {status} · CRR {c.runRate.toFixed(2)}
-          </span>
-        </button>
-      )}
-      <section ref={hero} className="hero" aria-label="India versus Australia live scoreboard">
+    <section className="pinned" aria-label="India versus Australia live scoreboard">
+      <div className="hero">
         <div className="meta">
           <strong className={'badge ' + (status === 'Live' ? '' : 'muted')}>
             <i />
             {status}
           </strong>
-          <b>T20</b>
-          <span>•</span>Demo match
-          <span className="venue">
-            <MapPin size={14} />
-            Wankhede Stadium, Mumbai
-          </span>
+          {status !== 'Live' && last ? (
+            <span>
+              Last ball{' '}
+              {new Date(last.timestamp).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}
+            </span>
+          ) : (
+            <>
+              <b>T20</b>
+              <span>•</span>Demo match
+              <span className="venue">
+                <MapPin size={14} />
+                Wankhede Stadium, Mumbai
+              </span>
+            </>
+          )}
         </div>
         <div className="scores">
           {teams.map((team, i) => {
-            const card = s.cards[i],
-              active = s.innings === i + 1
+            const active = innings === i + 1
+            const card = active ? score : i === 0 ? s.cards[0] : null
             return (
               <div key={team} className={active ? 'team active' : 'team'}>
                 <Flag india={!i} />
-                <b>{team.slice(0, 3).toUpperCase()}</b>
+                <b aria-label={team}>{team.slice(0, 3).toUpperCase()}</b>
                 {card ? (
                   <>
-                    <strong>
+                    <strong
+                      key={active ? last?.seq : team}
+                      className={active && animated && (last.runs || last.wicket) ? 'changed' : ''}
+                    >
                       {card.runs}/{card.wickets}
                     </strong>
                     <span>({card.overs})</span>
-                    {active && <span className="bat" aria-label="Batting" />}
+                    {active && !ended && <span className="bat" aria-label="Batting" />}
                   </>
                 ) : (
                   <span className="yet">Yet to bat</span>
@@ -136,39 +201,80 @@ export function Banner({ data, status }: { data: Centre; status: string }) {
           })}
         </div>
         <div className="rates">
-          CRR <b>{c.runRate.toFixed(2)}</b>
-          <em />
-          {s.innings === 1 ? (
-            <>
-              Projected <b>{Math.round(c.runRate * 20)}</b>
-            </>
+          <span>
+            CRR <b>{score.runRate.toFixed(2)}</b>
+          </span>
+          {innings === 1 ? (
+            <span>
+              Projected <b>{ended ? score.runs : Math.round(score.runRate * 20)}</b>
+            </span>
           ) : (
             <>
-              RRR <b>{rate(Math.max(0, need), left).toFixed(2)}</b>
+              <span>
+                RRR <b>{ended ? '—' : rate(need, left).toFixed(2)}</b>
+              </span>
+              <span>
+                Target <b>{target}</b>
+              </span>
             </>
           )}
         </div>
-        <div className="situation">{line}</div>
+        <div className="situation">
+          {line}
+          {c.freeHit && !ended && <b>Free hit</b>}
+        </div>
         <div className="over">
           <span>This over</span>
-          {over.map((b) => (
-            <Marker key={b.seq} b={b} />
-          ))}
-          {Array.from({ length: Math.max(0, 6 - over.filter((b) => b.legal).length) }, (_, i) => (
-            <Marker key={'empty' + i} />
-          ))}
+          <div className="dots">
+            {over.map((b) => (
+              <Marker key={b.seq} b={b} />
+            ))}
+            {Array.from({ length: Math.max(0, 6 - over.filter((b) => b.legal).length) }, (_, i) => (
+              <Marker key={'empty' + i} />
+            ))}
+          </div>
           <em />
           <b>
-            {c.overRuns.at(-1)} {c.overRuns.at(-1) === 1 ? 'run' : 'runs'}
+            {overTotal} {overTotal === 1 ? 'run' : 'runs'}
           </b>
         </div>
-        <span className="sr" aria-live="polite">
-          {last && (last.wicket || last.bat >= 4 || last.overEnd)
-            ? last.commentary + ' ' + c.runs + ' for ' + c.wickets
-            : ''}
-        </span>
-      </section>
-    </>
+      </div>
+      <button
+        className="players"
+        onClick={onDetails}
+        aria-label="Expand player stats"
+        aria-haspopup="dialog"
+      >
+        {pair.map((b, i) => (
+          <span key={b.name}>
+            <span>
+              {b.name.split(' ').at(-1)}
+              {!i && !c.ended && <i className="bat" />}
+            </span>
+            <strong>
+              {b.runs} <small>({b.balls})</small>
+            </strong>
+          </span>
+        ))}
+        {bowler && (
+          <span className="bowling">
+            <span>{bowler.name.split(' ').at(-1)}</span>
+            <strong>
+              {bowler.wickets}/{bowler.runs} <small>({overs(bowler.balls)})</small>
+            </strong>
+          </span>
+        )}
+        <ChevronDown size={16} />
+      </button>
+      {last && <Latest ball={last} animated={animated} winner={winner} />}
+      <span className="sr" aria-live="polite" aria-atomic="true">
+        {last && (last.wicket || last.bat >= 4 || last.milestones?.length || last.overEnd || ended)
+          ? [winner, last.milestones?.join(' '), last.commentary, score.runs + ' for ' + score.wickets]
+              .filter(Boolean)
+              .join('. ')
+          : ''}
+      </span>
+    </section>
   )
 }
 export const tabs = [
@@ -281,23 +387,89 @@ export function Scorecard({ data }: { data: Centre }) {
     </>
   )
 }
-export function Feed({ data }: { data: Centre }) {
-  const [filter, set] = useState('All balls')
-  const [limit, more] = useState(15)
-  const list = data.balls.filter(
-    (b) =>
-      b.loop === data.state.loop &&
-      (filter === 'All balls' || (filter === 'Wickets' ? b.wicket : b.bat >= 4)),
-  )
+const DeliveryRow = memo(function DeliveryRow({ b }: { b: Ball }) {
   return (
-    <section className="panel feed">
+    <article data-ball={b.seq}>
+      <b>
+        {b.over - 1}.{b.ballInOver}
+      </b>
+      <Marker b={b} />
+      <div>
+        <strong>
+          {b.bowler} <span>to</span> {b.striker}
+        </strong>
+        <p>{b.commentary}</p>
+        {b.milestones?.length || b.inningsEnd ? (
+          <small className="milestone">
+            {[...(b.milestones ?? []), b.inningsEnd ? 'Innings complete' : '']
+              .filter(Boolean)
+              .join(' · ')}
+          </small>
+        ) : null}
+      </div>
+      <small>
+        {b.score.runs}/{b.score.wickets}
+      </small>
+    </article>
+  )
+})
+
+export function Feed({ data }: { data: Centre }) {
+  const [filter, setFilter] = useState('All balls')
+  const view = useRef<HTMLDivElement>(null)
+  // Freeze only the history while reading. The pinned delivery stays live on every tab.
+  const [reading, hold] = useState<Ball[] | null>(null)
+  const [earlier, append] = useState<Ball[]>([])
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState(false)
+  const recent = reading ?? data.balls
+  const head = recent[0]
+  const unseen = head ? Math.max(0, data.balls[0].seq - head.seq) : 0
+  const oldest = recent.at(-1)?.seq ?? 0
+  const older = earlier.filter((b) => b.seq < oldest)
+  const history = older[0]?.seq === oldest - 1 ? recent.concat(older) : recent
+  const tail = history.at(-1)
+  const list = history.filter(
+    (b, i) =>
+      b.loop === head.loop &&
+      (filter === 'All balls' ? i > 0 : filter === 'Wickets' ? b.wicket : b.bat >= 4),
+  )
+  function jump() {
+    if (view.current) view.current.scrollTop = 0
+    hold(null)
+  }
+  async function more() {
+    if (!tail || busy) return
+    wait(true)
+    fail(false)
+    try {
+      const rows: Ball[] = (
+        await api('/balls?since=' + Math.max(0, tail.seq - 41) + '&before=' + tail.seq)
+      ).balls
+      const page = rows.reverse()
+      append((prev) => [...prev.filter((b) => b.seq >= tail.seq), ...page])
+    } catch {
+      fail(true)
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <section className="feed" aria-label="Commentary">
       <div className="heading">
         <h2>
-          <Activity size={21} />
+          <Activity size={20} />
           Ball by ball
         </h2>
         <label className="filter">
-          <select aria-label="Filter commentary" value={filter} onChange={(e) => set(e.target.value)}>
+          <select
+            aria-label="Filter commentary"
+            value={filter}
+            onChange={(e) => {
+              setFilter(e.target.value)
+              jump()
+            }}
+          >
             {['All balls', 'Boundaries', 'Wickets'].map((x) => (
               <option key={x}>{x}</option>
             ))}
@@ -305,27 +477,44 @@ export function Feed({ data }: { data: Centre }) {
           <ChevronDown size={15} />
         </label>
       </div>
-      {!list.length && <p className="empty">No matching deliveries yet.</p>}
-      {list.slice(0, limit).map((b) => (
-        <article key={b.seq}>
-          <b>
-            {b.over - 1}.{b.ballInOver}
-          </b>
-          <Marker b={b} />
-          <div>
-            <strong>
-              {b.bowler} <span>to</span> {b.striker}
-            </strong>
-            <p>{b.commentary}</p>
-          </div>
-          <small>
-            {b.score.runs}/{b.score.wickets}
-          </small>
-        </article>
-      ))}
-      {limit < list.length && (
-        <button className="more" onClick={() => more(limit + 20)}>
-          Earlier deliveries <ChevronRight size={15} />
+      <div
+        className="history"
+        ref={view}
+        tabIndex={0}
+        role="region"
+        aria-label="Earlier commentary"
+        onScroll={(e) => {
+          if (e.currentTarget.scrollTop <= 1) hold(null)
+          else if (!reading) hold(data.balls)
+        }}
+      >
+        {!list.length && (
+          <p className="empty">
+            {filter === 'All balls' ? 'The first ball is above.' : 'No matches in these deliveries.'}
+          </p>
+        )}
+        {list.map((b) => (
+          <DeliveryRow key={b.seq} b={b} />
+        ))}
+        {tail &&
+          tail.seq > 1 &&
+          tail.loop === head.loop &&
+          !(
+            tail.innings === 1 &&
+            tail.score.legalBalls === 1 &&
+            tail.legal &&
+            tail.score.runs === tail.runs
+          ) && (
+            <button className="more" disabled={busy} onClick={more}>
+              {busy ? 'Loading…' : error ? 'Retry earlier deliveries' : 'Earlier deliveries'}{' '}
+              <ChevronRight size={15} />
+            </button>
+          )}
+      </div>
+      {reading && (
+        <button className="jump" onClick={jump}>
+          <ArrowUp size={15} />
+          {unseen > 0 && <span>{unseen} new</span>} Jump to latest
         </button>
       )}
     </section>

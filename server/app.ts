@@ -1,3 +1,5 @@
+import { gzipSync } from 'node:zlib'
+import { hosting, demoListing } from './hosted.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { extname } from 'node:path'
@@ -42,6 +44,18 @@ const protect = (password: string) => hash(password, { memoryCost: 19456, timeCo
 const root = '/api/matches/demo'
 export async function build(cfg: Config) {
   const app = Fastify({ bodyLimit: 16384 })
+  if (process.env.LOG_REQUESTS === 'true')
+    app.addHook('onResponse', async (req, res) => {
+      console.info(
+        JSON.stringify({
+          request: req.id,
+          method: req.method,
+          route: req.routeOptions.url,
+          status: res.statusCode,
+          ms: Math.round(res.elapsedTime),
+        }),
+      )
+    })
   const db = await openDb(cfg.database),
     q = db.query
   const bus = await hub(app.server, q, cfg.redis)
@@ -76,7 +90,10 @@ export async function build(cfg: Config) {
   app.setErrorHandler((e: any, _, reply) => {
     const invalid = e instanceof z.ZodError
     const code = invalid ? 400 : (e.statusCode ?? 500)
-    if (code >= 500) console.error(e)
+    if (code >= 500)
+      console.error(
+        JSON.stringify({ event: 'request_failed', request: _.id, status: code, type: e.name }),
+      )
     reply.code(code).send({
       error: {
         code,
@@ -96,7 +113,10 @@ export async function build(cfg: Config) {
         'Content-Security-Policy',
         "default-src 'self'; img-src 'self' data:; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
       )
-      .header('Cache-Control', 'no-store')
+      .header(
+        'Cache-Control',
+        _.url.startsWith('/assets/') ? 'public,max-age=31536000,immutable' : 'no-store',
+      )
   })
   if (existsSync('web/dist/index.html')) {
     const mime: Record<string, string> = {
@@ -113,7 +133,17 @@ export async function build(cfg: Config) {
       const type = mime[extname(file)]
       if (!type) continue
       const data = readFileSync('web/dist/' + file)
-      app.get('/' + (file === 'index.html' ? '' : file), (_, reply) => reply.type(type).send(data))
+      const gzip =
+        data.length > 900 && /^(text|application)\//.test(type) ? gzipSync(data, { level: 9 }) : null
+      app.get('/' + (file === 'index.html' ? '' : file), (req, reply) => {
+        reply.type(type)
+        if (gzip) {
+          reply.header('Vary', 'Accept-Encoding')
+          if (req.headers['accept-encoding']?.split(',').some((x) => x.trim() === 'gzip'))
+            return reply.header('Content-Encoding', 'gzip').send(gzip)
+        }
+        return reply.send(data)
+      })
     }
   }
   app.get('/api/health', () => ({ status: 'ok' }))
@@ -169,21 +199,42 @@ export async function build(cfg: Config) {
       nextOver: nextOver(state),
     }
   }
-  app.get('/api/matches', async () => ({ matches: [match(await snapshot(q))] }))
+  app.get('/api/matches', async () => ({
+    matches: [
+      match(await snapshot(q)),
+      ...(await q(
+        "SELECT id,setup->>'title' title,setup->>'format' format,board->>'status' status,sample FROM fixtures WHERE NOT draft ORDER BY id",
+      )),
+    ],
+  }))
   app.get(root, async () => match(await snapshot(q)))
   app.get(root + '/balls', async (req) => {
-    const { since } = z
-      .object({ since: z.coerce.number().int().nonnegative().default(0) })
+    const { since, before } = z
+      .object({
+        since: z.coerce.number().int().nonnegative().default(0),
+        before: z.coerce.number().int().positive().optional(),
+      })
       .parse(req.query)
     return {
-      balls: (await q('SELECT ball FROM balls WHERE seq>$1 ORDER BY seq', [since])).map((x) => x.ball),
+      balls: (
+        await q('SELECT ball FROM balls WHERE seq>$1 AND seq<$2 ORDER BY seq', [
+          since,
+          before ?? Number.MAX_SAFE_INTEGER,
+        ])
+      ).map((x) => x.ball),
     }
   })
-  app.get(root + '/centre', () =>
-    db.transaction(async (query) => {
+  app.get(root + '/centre', (req) => {
+    const { limit } = z
+      .object({ limit: z.coerce.number().int().min(1).max(320).default(320) })
+      .parse(req.query)
+    return db.transaction(async (query) => {
       const state = await snapshot(query)
       const balls = (
-        await query('SELECT ball FROM balls WHERE seq<=$1 ORDER BY seq DESC LIMIT 320', [state.seq])
+        await query('SELECT ball FROM balls WHERE seq<=$1 ORDER BY seq DESC LIMIT $2', [
+          state.seq,
+          limit,
+        ])
       ).map((b) => b.ball)
       return {
         state,
@@ -192,8 +243,8 @@ export async function build(cfg: Config) {
         leaders: await leaderboard(query),
         key: cfg.vapid?.publicKey,
       }
-    }),
-  )
+    })
+  })
   app.get(root + '/leaderboard', async () => ({ leaderboard: await leaderboard(q) }))
   app.get(root + '/predictions', async (req) => {
     const fan = await auth(req)
@@ -327,6 +378,7 @@ export async function build(cfg: Config) {
     const { state, ball } = delivery
     await bus.publish(ball)
     await bus.publish({ type: 'snapshot', state })
+    await bus.publish({ type: 'listing', matchId: 'lobby', item: demoListing(state) })
     if (ball.overEnd) await bus.publish({ type: 'leaderboard', leaders: await leaderboard(q) })
     if (ball.wicket) void notify(ball.commentary).catch(console.error)
     if (ai.ready()) {
@@ -365,6 +417,14 @@ export async function build(cfg: Config) {
     if ((await auth(req)).role !== 'admin') fail(403, 'Admin access required.')
     return bowl()
   })
+  const stopHosting = await hosting(
+    app,
+    db,
+    bus,
+    auth,
+    { ...ai, key: cfg.model === false ? undefined : process.env.GEMINI_API_KEY },
+    cfg.interval,
+  )
   let busy = false
   const timer = cfg.interval
     ? setInterval(
@@ -384,6 +444,7 @@ export async function build(cfg: Config) {
     : null
   const close = async () => {
     if (timer) clearInterval(timer)
+    stopHosting()
     ai.close()
     await bus.close()
     await app.close()

@@ -1,0 +1,142 @@
+import { chromium, type Page } from 'playwright'
+import { randomUUID } from 'node:crypto'
+import assert from 'node:assert/strict'
+import { build } from '../server/app.ts'
+import { mkdirSync } from 'node:fs'
+const admin = { email: 'owner@example.com', password: randomUUID() }
+const app = await build({
+  database: 'memory://',
+  secret: randomUUID(),
+  admin,
+  interval: 2500,
+  model: false,
+})
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const errors: string[] = []
+const base = await app.app.listen({ host: '127.0.0.1', port: 0 })
+const page = await browser.newPage({ viewport: { width: 390, height: 840 } })
+const fan = await browser.newPage({ viewport: { width: 360, height: 780 } })
+mkdirSync('.data', { recursive: true })
+const shot = async (p: Page, n: string) => {
+  await p.screenshot({ path: '.data/' + n + '.png' })
+  assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), n + ' overflow')
+}
+for (const p of [page, fan]) {
+  p.setDefaultTimeout(6500)
+  p.on('pageerror', (e) => errors.push(e.message))
+}
+try {
+  await page.addInitScript(() => {
+    const perf = ((window as any).metrics = { lcp: 0, cls: 0 })
+    new PerformanceObserver((list) => {
+      perf.lcp = list.getEntries().at(-1)?.startTime ?? 0
+    }).observe({ type: 'largest-contentful-paint', buffered: true })
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as any[]) if (!e.hadRecentInput) perf.cls += e.value
+    }).observe({ type: 'layout-shift', buffered: true })
+  })
+  await page.goto(base)
+  await page.locator('.fixture .live').first().waitFor()
+  assert((await page.locator('.fixtures a').count()) >= 4)
+  await page.waitForTimeout(700)
+  await shot(page, 'home')
+  console.log('Chrome local 390x840 first view', await page.evaluate(() => (window as any).metrics))
+  await page.locator('.spotlight').click()
+  await page.getByRole('button', { name: 'Scorecard', exact: true }).click()
+  await page.getByText('Statistics', { exact: true }).click()
+  await page.locator('.plot').first().waitFor()
+  await page.locator('.brand').click()
+  await page.locator('.fixture .live').first().waitFor()
+  await page.getByLabel('Switch theme').click()
+  await shot(page, 'dark')
+  await page.getByLabel('Switch theme').click()
+  await page.getByLabel('Search teams').fill('jaipur')
+  assert.equal(await page.locator('.fixtures a').count(), 1)
+  await page.locator('.fixtures a').click()
+  await page.locator('.hosted .latest').waitFor()
+  await page.getByText('Statistics', { exact: true }).click()
+  await page.locator('.plot').first().waitFor()
+  await shot(page, 'chart')
+  await page.locator('.brand').click()
+  await page.locator('.signin').click()
+  await page.getByLabel('Email').fill(admin.email)
+  await page.getByLabel('Password').fill(admin.password)
+  await page.getByLabel('Password').press('Enter')
+  await page.getByLabel('Scoring workspace').click()
+  await page.getByText('New match', { exact: true }).click()
+  const field = (label: string) => page.getByLabel(label, { exact: true })
+  await field('Match title').fill('North vs South')
+  await page.locator('input[list=cups]').fill('Park League')
+  await field('Venue').fill('Central Park')
+  await field('Start time (local)').fill('2027-02-15T16:00')
+  await field('Players per side').fill('3')
+  await page.locator('.wizard select').first().selectOption('Gully')
+  await page.getByText('Continue', { exact: true }).click()
+  for (const i of [0, 1]) {
+    await field('Team name')
+      .nth(i)
+      .fill(i ? 'South' : 'North')
+    await field('Short code')
+      .nth(i)
+      .fill(i ? 'SOU' : 'NOR')
+    await page
+      .locator('.wizard textarea')
+      .nth(i)
+      .fill(i ? 'Em\nFlo\nGin' : 'Ann\nBea\nCat')
+  }
+  await shot(page, 'squads')
+  await page.getByText('Continue', { exact: true }).click()
+  await page.locator('.wizard select').nth(2).selectOption('Ann')
+  await page.locator('.wizard select').nth(3).selectOption('Bea')
+  await page.locator('.wizard select').nth(4).selectOption('Em')
+  await page.getByText('Continue', { exact: true }).click()
+  await page.getByText('Publish match', { exact: true }).click()
+  await page.getByText('Start match', { exact: true }).click()
+  await page.locator('.runs4:enabled').waitFor()
+  const publicLink = (await page.locator('.console a').first().getAttribute('href'))!
+  await fan.goto(base + '/' + publicLink)
+  await fan.locator('.hosted .state.live').waitFor()
+  await page.context().setOffline(true)
+  await page.getByText('Offline · scoring disabled', { exact: true }).waitFor()
+  assert(await page.locator('.runs4').isDisabled())
+  await page.context().setOffline(false)
+  await page.locator('.runs4:enabled').waitFor()
+  await page.locator('.runs4').click()
+  await fan.locator('.latest p', { hasText: 'Four' }).waitFor()
+  await page.locator('.runs6').click()
+  await fan.locator('.latest p', { hasText: 'Six' }).waitFor()
+  await page.locator('.console h1', { hasText: '10/0' }).waitFor()
+  await page.locator('.runs4:enabled').waitFor()
+  await shot(page, 'scoring')
+  await shot(fan, 'spectator')
+  await page.getByText('Undo', { exact: true }).click()
+  await fan.locator('.latest p', { hasText: 'Four' }).waitFor()
+  await page.getByText('Edit last', { exact: true }).click()
+  await field('Bat runs').fill('2')
+  await page.getByText('Apply correction', { exact: true }).click()
+  await fan.locator('.latest p', { hasText: '2 runs' }).waitFor()
+  await fan.context().setOffline(true)
+  await fan.locator('.state', { hasText: 'Offline' }).waitFor()
+  await fan.reload()
+  await fan.locator('.hosted .state', { hasText: 'Offline' }).waitFor()
+  await fan.locator('.latest p', { hasText: '2 runs' }).waitFor()
+  await page.locator('.runs6').click()
+  await page.locator('.console h1', { hasText: '8/0' }).waitFor()
+  await fan.context().setOffline(false)
+  await fan.locator('.latest p', { hasText: 'Six' }).waitFor()
+  await fan.locator('.fixtureRow', { hasText: '8/0' }).waitFor()
+  await page.getByText('Analytics', { exact: true }).click()
+  await page.locator('.metrics').first().waitFor()
+  await shot(page, 'analytics')
+  assert.deepEqual(errors, [])
+  console.log(
+    'Discovery, theme, hosted score, undo, correction, offline catch-up, analytics and mobile widths passed',
+  )
+} catch (e) {
+  console.log(errors, (await page.locator('body').innerText()).slice(0, 800))
+  await page.screenshot({ path: '.data/issue.png' })
+  throw e
+} finally {
+  await browser.close()
+  await app.close()
+}

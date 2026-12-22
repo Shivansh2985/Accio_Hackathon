@@ -13,7 +13,7 @@ try {
   page.setDefaultTimeout(9000)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const shot = async (name) => page.screenshot({ path: '.data/' + name + '.png' })
-  await page.goto(process.env.BASE || 'http://127.0.0.1:3000')
+  await page.goto((process.env.BASE || 'http://127.0.0.1:3000') + '/#/match/demo')
   await page.locator('.badge').getByText('Live').waitFor()
   await page.evaluate(async () => {
     await document.fonts.ready

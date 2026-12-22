@@ -3,7 +3,9 @@ const dir = 'web/dist/'
 const files = [
   '/',
   ...readdirSync(dir, { recursive: true })
-    .filter((x) => /\.(woff2|css|js|jpg|svg|png|webmanifest)$/.test(x) && x !== 'sw.js')
+    .filter(
+      (x) => /\.(woff2|css|js|jpg|svg|png|webmanifest)$/.test(x) && x !== 'sw.js' && x !== 'stadium.jpg',
+    )
     .map((x) => '/' + x),
 ]
 writeFileSync(

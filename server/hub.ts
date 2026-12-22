@@ -68,9 +68,10 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
   server.on('upgrade', (req, socket, head) => {
     const u = new URL(req.url || '/', 'http://local')
     const since = u.searchParams.get('since')
+    const room = u.searchParams.get('matchId') || ''
     if (
       u.pathname !== '/ws' ||
-      u.searchParams.get('matchId') !== 'demo' ||
+      !/^(demo|lobby|sample-[1-5]|[0-9a-f-]{36})$/.test(room) ||
       (since !== null && (!/^\d+$/.test(since) || !Number.isSafeInteger(+since)))
     )
       return socket.destroy()
@@ -98,6 +99,7 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
         ws.send(text)
       }
       const receive = (event: any, text: string) => {
+        if ((event.matchId ?? 'demo') !== room) return
         if (buffering) queue.push([event, text])
         else send(event, text)
       }
@@ -105,6 +107,32 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
       ws.on('close', () => listeners.delete(receive))
       // Subscribe first, pin a watermark, then drain persisted history in bounded chunks.
       async function catchUp() {
+        if (room !== 'demo') {
+          const [fixture] =
+            room === 'lobby'
+              ? []
+              : await q(
+                  'SELECT id,version,setup,board,updated::float8 updated,sample FROM fixtures WHERE id=$1 AND NOT draft',
+                  [room],
+                )
+          if (room !== 'lobby' && !fixture) {
+            ws.close(1008, 'Unknown match')
+            return
+          }
+          ws.send(
+            JSON.stringify({
+              type: 'ready',
+              fixture,
+              version: fixture?.version,
+              serverTime: Date.now(),
+            }),
+          )
+          for (const item of queue)
+            if (!fixture || item[0].version > fixture.version || item[0].type === 'line') send(...item)
+          queue.length = 0
+          buffering = false
+          return
+        }
         const state = await snapshot(q)
         if (since === null) last = Math.max(0, state.seq - 12)
         if (last > state.seq) {
@@ -124,7 +152,7 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
           while (ws.bufferedAmount > 256000 && ws.readyState === WebSocket.OPEN)
             await new Promise((r) => setTimeout(r, 10))
         }
-        ws.send(JSON.stringify({ type: 'snapshot', state }))
+        ws.send(JSON.stringify({ type: 'snapshot', state, serverTime: Date.now() }))
         for (const item of queue) send(...item)
         queue.length = 0
         buffering = false
@@ -134,6 +162,7 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
   })
   return {
     publish,
+    count: () => wss.clients.size,
     allow,
     close: async () => {
       clearInterval(ping)

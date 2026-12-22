@@ -15,7 +15,12 @@
     "cluster": "bash test/cluster.sh",
     "model": "node server/download.mjs",
     "setup": "npm run model && npm run build",
-    "format": "prettier --write server shared web test package.json tsconfig.json"
+    "format": "prettier --write server shared web test package.json tsconfig.json",
+    "browser:motion": "tsx test/motion.ts",
+    "browser:platform": "tsx test/platform.ts",
+    "load:local": "tsx test/load-local.ts",
+    "gemini:smoke": "tsx test/gemini-smoke.ts",
+    "lighthouse": "tsx test/lighthouse.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
