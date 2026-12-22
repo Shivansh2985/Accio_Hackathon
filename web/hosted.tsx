@@ -1,3 +1,8 @@
+import { ChatRoom, Ask, Prediction, Leaders } from './social'
+import type { Session } from './data'
+import { nextHosted } from '../shared/host'
+import type { Chat, Leader } from '../shared/game'
+import { MessagesSquare, Target, Sparkles, Trophy, Table2 } from 'lucide-react'
 import { Burst } from './burst'
 import { bannerFor } from '../shared/host'
 import { useEffect, useState, useRef } from 'react'
@@ -115,9 +120,11 @@ function History({ board: b }: { board: Board }) {
               <b>{overs(d.num)}</b>
               <span className={'marker m' + dot(d)}>{dot(d)}</span>
               <div>
-                <strong>
-                  {d.bowler} to {d.striker}
-                </strong>
+                {(!d.text.includes(d.bowler) || !d.text.includes(d.striker)) && (
+                  <strong>
+                    {d.bowler} to {d.striker}
+                  </strong>
+                )}
                 <p>{d.text}</p>
               </div>
               <small>
@@ -160,7 +167,89 @@ function PastMeetings({ id }: { id: string }) {
     </section>
   )
 }
-export default function Hosted({ id }: { id: string }) {
+function Forecast({ id }: { id: string }) {
+  const [info, set] = useState<{ bucket?: string; source: string; context: string }>()
+  const [error, fail] = useState(false)
+  useEffect(() => {
+    let active = true
+    void api('/api/matches/' + id + '/forecast')
+      .then((v) => {
+        if (active) set(v)
+      })
+      .catch(() => {
+        if (active) fail(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [id])
+  return (
+    <div className="forecast" role="status">
+      <Sparkles size={19} />
+      <div>
+        <strong>{info?.bucket ? info.source + ' · ' + info.bucket + ' runs' : 'Over forecast'}</strong>
+        <p>
+          {error
+            ? 'Forecast unavailable. You can still make a pick.'
+            : !info
+              ? 'Checking the innings…'
+              : info.bucket
+                ? info.context + ' · Estimate only'
+                : 'Available after the first legal delivery.'}
+        </p>
+      </div>
+    </div>
+  )
+}
+function TeamCard({ b, c }: { b: Board; c: Setup }) {
+  const [team, pick] = useState('')
+  const chosen = team === '' ? (b.periods.at(-1)?.team ?? c.first) : Number(team)
+  const periods = b.periods.filter((p) => p.team === chosen)
+  return (
+    <>
+      <label className="teamSwitch">
+        Batting team
+        <select aria-label="Batting team" value={team} onChange={(e) => pick(e.target.value)}>
+          <option value="">Current innings</option>
+          {c.teams.map((t, i) => (
+            <option key={t.code} value={i}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {!periods.length ? (
+        <p className="empty">{c.teams[chosen].name} have yet to bat.</p>
+      ) : (
+        periods.map((p, i) => (
+          <div key={i}>
+            {periods.length > 1 && <h3 className="periodHeading">Innings {b.periods.indexOf(p) + 1}</h3>}
+            <Innings p={p} c={c} />
+          </div>
+        ))
+      )}
+    </>
+  )
+}
+function mergeChats(old: Chat[], added: Chat[]) {
+  return [...new Map([...old, ...added].map((m) => [m.id, m])).values()]
+    .sort((a, b) => b.created - a.created)
+    .slice(0, 60)
+}
+export default function Hosted({
+  id,
+  session,
+  login,
+}: {
+  id: string
+  session: Session | null
+  login: () => void
+}) {
+  const [chats, chat] = useState<Chat[]>([]),
+    [leaders, rank] = useState<Leader[]>([]),
+    [rankRev, refreshRank] = useState(0),
+    [socialError, socialFail] = useState('')
+
   const key = 'fixture:' + id
   const [fixture, set] = useState<Fixture | null>(() => read(key)),
     [online, link] = useState(false),
@@ -200,6 +289,15 @@ export default function Hosted({ id }: { id: string }) {
     const stop = watch(
       id,
       (msg) => {
+        if (msg.type === 'chat') {
+          chat((old) => mergeChats(old, [msg]))
+          return
+        }
+        if (msg.type === 'leaderboard') {
+          rank(msg.leaders)
+          refreshRank(msg.version)
+          return
+        }
         if (msg.type === 'ready') {
           clock.sync(msg.handshake, msg.serverTime)
           lag(clock.slow)
@@ -263,6 +361,31 @@ export default function Hosted({ id }: { id: string }) {
   useEffect(() => {
     if (fixture) save(key, fixture)
   }, [key, fixture])
+  useEffect(() => {
+    if (!online) return
+    let active = true
+    const base = '/api/matches/' + encodeURIComponent(id)
+    socialFail('')
+    if (tab === 'Fan chat')
+      void api(base + '/chat')
+        .then((r) => {
+          if (active) chat((old) => mergeChats(old, r.messages))
+        })
+        .catch(() => {
+          if (active) socialFail('Chat unavailable. Reopen the tab to retry.')
+        })
+    if (tab === 'Leaderboard')
+      void api(base + '/leaderboard')
+        .then((r) => {
+          if (active) rank(r.leaderboard)
+        })
+        .catch(() => {
+          if (active) socialFail('Rankings unavailable. Reopen the tab to retry.')
+        })
+    return () => {
+      active = false
+    }
+  }, [online, id, tab, rankRev])
   if (!fixture)
     return (
       <main className="empty" role="status">
@@ -292,7 +415,10 @@ export default function Hosted({ id }: { id: string }) {
                   ? 'six'
                   : 'standard')
   const was = last && last.innings < b.periods.length
-  const tabs = ['Live', 'Scorecard', 'Overs', 'Partnerships', 'Statistics', 'Playing XI', 'Match info']
+  const target = nextHosted(b)
+  const mainTabs = ['Live', 'Scorecard', 'Fan chat', 'Predict', 'Ask']
+  const icons = [Radio, Table2, MessagesSquare, Target, Sparkles]
+  const tabs = ['Overs', 'Partnerships', 'Statistics', 'Playing XI', 'Match info', 'Leaderboard']
   return (
     <main className="wrap hosted">
       {animated && outcome && <Burst key={fixture.version} kind={was ? 'innings' : outcome} />}
@@ -377,7 +503,9 @@ export default function Hosted({ id }: { id: string }) {
                 </strong>
                 <b>{overs(last.num)}</b>
                 <span>
-                  {last.bowler} to {last.striker}
+                  {last.text.includes(last.bowler) && last.text.includes(last.striker)
+                    ? 'Innings ' + last.innings
+                    : last.bowler + ' to ' + last.striker}
                 </span>
               </div>
               <p aria-live="polite">{last.text}</p>
@@ -386,25 +514,63 @@ export default function Hosted({ id }: { id: string }) {
         )}
       </div>
       <section className="panel hostContent">
-        <div className="switches">
-          {tabs.map((t) => (
-            <button key={t} aria-pressed={tab === t} onClick={() => select(t)}>
-              {t === 'Live' && <Radio size={16} />}
-              {t}
-            </button>
-          ))}
+        <div className="fanNav">
+          {mainTabs.map((t, i) => {
+            const Icon = icons[i]
+            return (
+              <button key={t} aria-pressed={tab === t} onClick={() => select(t)}>
+                <Icon size={18} />
+                {t}
+              </button>
+            )
+          })}
         </div>
-        {tab === 'Live' ? (
+        {!['Fan chat', 'Predict', 'Ask', 'Leaderboard'].includes(tab) && (
+          <div className="switches">
+            {tabs.map((t) => (
+              <button key={t} aria-pressed={tab === t} onClick={() => select(t)}>
+                {t === 'Leaderboard' && <Trophy size={14} />}
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
+        {socialError && <p role="alert">{socialError}</p>}
+        {tab === 'Fan chat' ? (
+          <ChatRoom session={session} login={login} chats={chats} matchId={id} />
+        ) : tab === 'Ask' ? (
+          <Ask matchId={id} />
+        ) : tab === 'Leaderboard' ? (
+          <section className="sheet">
+            <Leaders rows={leaders} hosted />
+          </section>
+        ) : tab === 'Predict' ? (
+          <div className="fanPicks">
+            {target ? (
+              <>
+                <Prediction
+                  key={session?.user.id}
+                  session={session}
+                  login={login}
+                  leaders={() => select('Leaderboard')}
+                  hosted={{ id, target, refresh: rankRev, team: c.teams[p?.team ?? c.first].name }}
+                />
+                <Forecast key={JSON.stringify(target) + ':' + !!p?.balls + ':' + rankRev} id={id} />
+              </>
+            ) : (
+              <p className="empty">
+                {b.status === 'completed' ? 'Match completed.' : 'No open over to predict right now.'}
+              </p>
+            )}
+            <button className="openRanks" onClick={() => select('Leaderboard')}>
+              <Trophy size={16} />
+              View leaderboard
+            </button>
+          </div>
+        ) : tab === 'Live' ? (
           <History key={reset} board={b} />
         ) : tab === 'Scorecard' ? (
-          b.periods.length ? (
-            b.periods
-              .slice()
-              .reverse()
-              .map((p, i) => <Innings key={i} p={p} c={c} />)
-          ) : (
-            <p className="empty">Play has not started.</p>
-          )
+          <TeamCard b={b} c={c} />
         ) : (
           <>
             <Insights board={b} setup={c} section={tab} />

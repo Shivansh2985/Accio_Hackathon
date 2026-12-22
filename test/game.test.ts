@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { initial, applyBall, nextOver, points, type Outcome } from '../shared/game.ts'
-import { answer, moderate, refusal } from '../server/ai.ts'
+import { lines, answer, moderate, refusal } from '../server/ai.ts'
 test('extras, strike, legal overs and run rate', () => {
   let s = initial()
   function bowl(o: Outcome) {
@@ -69,4 +69,18 @@ test('maiden excludes byes, a wide does not consume a free hit', () => {
   s = applyBall(s, { bat: 0, extra: 'wd' }).state
   assert(s.cards[0].freeHit)
   assert.equal(applyBall(s, { bat: 4 }).state.cards[0].freeHit, false)
+})
+
+test('demo commentary and scorecard credit the recorded fielder', async () => {
+  for (const wicket of ['run out', 'caught'] as const) {
+    const { ball, state } = applyBall(initial(), { bat: 0, wicket, fielder: 'Travis Head' })
+    for (const text of lines(ball))
+      for (const name of [ball.striker, ball.bowler, ball.fielder!]) assert(text.includes(name))
+    assert.match(state.cards[0].batters[0].out, /Travis Head/)
+    if (wicket === 'caught')
+      assert.match(
+        await answer('Who took the catch?', state, async () => undefined, ball),
+        /Travis Head/,
+      )
+  }
 })

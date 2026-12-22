@@ -5,7 +5,7 @@
 | Global admin | Environment-seeded account. Create and publish matches, manage library, assign managers, see aggregate analytics and advance demo |
 | Match administrator (manager) | Assigned match only. Manage scorers and viewers, record, revise, control target and conclude play |
 | Scorer | Assigned match only. Record, correct and undo permitted play. Manager-only controls and rollback of those operations are restricted |
-| Viewer or fan | Public schedules and scores. Signed-in fans can chat and predict on the demo |
+| Viewer or fan | Public schedules and scores. Signed-in fans can chat and predict on the demo and published matches |
 
 Signups cannot grant privileges. The server reads global roles and checks membership in the scoring transaction. Assign viewer to revoke scoring. Anonymous viewers cannot access drafts or audit records. Authorization failures, concurrent submissions and key reuse are covered by API tests.
 

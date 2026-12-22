@@ -47,57 +47,44 @@ export function createAI(enabled = true) {
 }
 export function lines(b: Ball) {
   const { striker: a, bowler: d, bat: r, extra, wicket } = b
-  const name = extra && { wd: 'wide', nb: 'no-ball', b: 'bye', lb: 'leg bye' }[extra]
-  if (name) {
-    const total = b.runs + ' run' + (b.runs === 1 ? '' : 's')
-    return [
-      d + ' concedes a ' + name + '. ' + total + ' added.',
-      total + ' from a ' + name + ' off ' + d + '.',
-      'A ' + name + ' from ' + d + ' adds ' + total + '.',
-    ]
+  const pair = d + ' to ' + a + ' — '
+  if (wicket) {
+    const how = wicket + (b.fielder ? ' by ' + b.fielder : '')
+    return [pair + how + '!', 'Wicket! ' + pair + how + '.', a + ' is ' + how + ' off ' + d + '.']
   }
-  if (wicket === 'run out')
-    return [
-      a + ' is run out!',
-      'Run out! That ends the innings for ' + a + '.',
-      a + ' has to go, run out.',
-    ]
-  if (wicket)
-    return [
-      d + ' strikes! ' + a + ' is ' + wicket + '.',
-      a + ' falls to ' + d + ', ' + wicket + '.',
-      'Wicket! ' + a + ' is out ' + wicket + ' to ' + d + '.',
-    ]
+  if (extra) {
+    const total = b.runs + ' run' + (b.runs === 1 ? '' : 's')
+    const detail =
+      extra === 'wd'
+        ? 'Wide. The ball must be bowled again.'
+        : extra === 'nb'
+          ? 'No-ball' + (r ? ' plus ' + r + ' off the bat' : '') + '. Free hit next.'
+          : (extra === 'b' ? 'Bye' : 'Leg bye') + (b.runs === 1 ? '' : 's') + '. No runs off the bat.'
+    return [pair + detail, pair + total + '. ' + detail, d + ' bowls to ' + a + '. ' + detail]
+  }
   if (r === 6)
     return [
-      'Six! ' + a + ' clears the rope in style.',
-      a + ' sends it over the boundary for six!',
-      'Over the rope! Six more for ' + a + '.',
+      'Six! ' + a + ' clears the rope off ' + d + '.',
+      a + ' sends ' + d + ' over the boundary for six!',
+      pair + 'over the rope for six!',
     ]
   if (r === 4)
     return [
-      'Four! ' + a + ' finds the boundary.',
-      a + ' beats the field for four!',
-      'To the rope it goes! Four for ' + a + '.',
+      'Four! ' + a + ' finds the boundary off ' + d + '.',
+      a + ' beats the field for four off ' + d + '!',
+      pair + 'to the rope for four!',
     ]
   if (!r)
     return [
       d + ' keeps ' + a + ' quiet. No run.',
-      'A dot ball from ' + d + '.',
-      a + ' can’t find a run this time.',
-      'No way through for ' + a + '.',
+      pair + 'a dot ball.',
+      'No run for ' + a + ' off ' + d + '.',
     ]
-  if (r === 1)
-    return [
-      a + ' picks up a single.',
-      'One run off the bat of ' + a + '.',
-      a + ' takes one off ' + d + '.',
-      'Just a single for ' + a + '.',
-    ]
+  const label = r === 1 ? 'a single' : r + ' runs'
   return [
-    a + ' comes back for ' + r + '.',
-    r + ' runs off the bat of ' + a + '.',
-    a + ' collects ' + r + ' runs.',
+    a + ' takes ' + label + ' off ' + d + '.',
+    pair + label + '.',
+    d + ' bowls to ' + a + ' for ' + label + '.',
   ]
 }
 export const commentary = (b: Ball, choose: Choose) =>
@@ -108,6 +95,8 @@ export const commentary = (b: Ball, choose: Choose) =>
         bowler: b.bowler,
         runs: b.runs,
         wicket: b.wicket,
+        fielder: b.fielder,
+        bat: b.bat,
         extra: b.extra,
         over: b.over,
         ball: b.ballInOver,
@@ -177,6 +166,10 @@ export async function answer(question: string, s: State, choose: Choose, last?: 
     .replace(/['’]s\b/g, '')
     .replace(/-/g, ' ')
     .replace(/\s+/g, ' ')
+  if (/^who took (?:the )?(?:last )?catch$/.test(q))
+    return last?.wicket === 'caught' && last.fielder
+      ? last.fielder + ' caught ' + last.striker + ' off ' + last.bowler + '.'
+      : refusal
   if (/\bwin\b/.test(q) && !/(need|required|target)/.test(q)) return refusal
   const words = q.split(' ')
   const player = players.flat().filter((name) =>

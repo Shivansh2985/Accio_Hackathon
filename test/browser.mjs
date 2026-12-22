@@ -42,7 +42,13 @@ try {
   await page.getByText('Offline', { exact: true }).waitFor()
   await button('Scorecard').click()
   assert((await page.locator('.stats table').count()) >= 2)
-  console.log('Offline scorecard ok')
+  const team = page.getByLabel('Batting team')
+  for (const name of ['Australia', 'India']) {
+    await team.selectOption({ label: name })
+    await page.locator('.cardtitle,.live .empty').filter({ hasText: name }).first().waitFor()
+  }
+  await team.selectOption('')
+  console.log('Offline scorecard and team switching ok')
   await context.setOffline(false)
   await page.locator('.badge').getByText('Live').waitFor()
   if (process.env.JOURNEY) {

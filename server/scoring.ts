@@ -197,26 +197,59 @@ export function describe(d: Delivery, c: Setup, side: number) {
   if (x.note) return x.note
   const extra = x.extra ? { wd: 'wide', nb: 'no-ball', b: 'bye', lb: 'leg bye' }[x.extra] : ''
   const dismissed = x.nonStriker ? d.partner : d.striker
-  const dismissal =
-    x.out + (x.fielder ? (x.out === 'run out' ? ' (' + x.fielder + ')' : ' by ' + x.fielder) : '')
+  const score = c.teams[side].code + ' ' + d.total + '/' + d.lost + '.'
+  const names = d.bowler + ' to ' + d.striker
+  const out = x.out
+    ? dismissed +
+      ' ' +
+      x.out +
+      (x.fielder ? (x.out === 'run out' ? ' (' + x.fielder + ')' : ' by ' + x.fielder) : '')
+    : ''
   if (c.language === 'hi')
-    return [x.out ? dismissed + ' · ' + dismissal : '', extra, d.runs + ' रन', d.total + '/' + d.lost]
+    return [d.bowler + ' की गेंद पर ' + d.striker, out, extra, d.runs + ' रन', score]
       .filter(Boolean)
       .join(' · ')
-  const prefix = x.out
-    ? dismissed + ' — ' + dismissal + '. '
-    : !extra && !x.overthrows && x.bat === 6
-      ? 'Six! '
-      : !extra && !x.overthrows && x.bat === 4
-        ? 'Four! '
+  const runs = d.runs + ' run' + (d.runs === 1 ? '' : 's')
+  const detail = extra
+    ? x.extra === 'nb' && x.bat
+      ? x.bat + ' off the bat plus a no-ball'
+      : runs + ' (' + extra + ')'
+    : x.overthrows
+      ? runs + ' including ' + x.overthrows + ' in overthrows'
+      : d.runs
+        ? runs
+        : 'No run'
+  if (x.out) {
+    if (['retired hurt', 'retired out', 'timed out'].includes(x.out)) return out + '. ' + score
+    return (
+      d.bowler +
+      ' to ' +
+      d.striker +
+      ' — ' +
+      (x.nonStriker ? out : out.slice(d.striker.length + 1)) +
+      (d.runs ? ', ' + detail : '') +
+      '. ' +
+      score
+    )
+  }
+  if (!extra && !x.overthrows && (x.bat === 4 || x.bat === 6))
+    return (
+      (x.bat === 6 ? 'Six! ' : 'Four! ') +
+      d.striker +
+      ' takes ' +
+      runs +
+      ' off ' +
+      d.bowler +
+      '. ' +
+      score
+    )
+  const context =
+    x.extra === 'wd'
+      ? ' Re-bowl this delivery.'
+      : x.extra === 'nb' && c.format !== 'Test'
+        ? ' Free hit next.'
         : ''
-  const detail =
-    d.runs === 0
-      ? x.out
-        ? ''
-        : 'No run.'
-      : d.runs + ' run' + (d.runs === 1 ? '' : 's') + (extra ? ' (' + extra + ')' : '') + '.'
-  return (prefix + detail + ' ' + c.teams[side]?.code + ' ' + d.total + '/' + d.lost + '.').trim()
+  return names + ' — ' + detail + '.' + context + ' ' + score
 }
 export function applyEvent(b: Board, c: Setup, e: Entry) {
   const x = e.cmd,

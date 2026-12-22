@@ -318,3 +318,125 @@
     linear-gradient(0deg, #071932c9, transparent),
     var(--scenery, none) center/cover #091a37;
 }
+.fanNav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+  padding: 5px 3px 0;
+}
+.fanNav button {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 58px;
+  font-size: clamp(11px, 2.8vw, 14px);
+  padding: 6px 0;
+  color: var(--sub);
+  font-weight: 650;
+  border-bottom: 3px solid transparent;
+}
+.fanNav button[aria-pressed='true'] {
+  color: var(--green);
+  border-color: var(--green);
+}
+.hostContent .switches {
+  padding: 8px;
+  gap: 6px;
+}
+.hostContent .switches button {
+  min-height: 34px;
+  font-size: 12px;
+  padding: 7px 10px;
+  gap: 4px;
+}
+.hostContent .widget {
+  border: none;
+  box-shadow: none;
+  margin: 0;
+}
+.hostContent .history {
+  height: clamp(145px, calc(100dvh - 525px), 720px);
+}
+.hostContent .room {
+  max-height: 60dvh;
+  overflow: auto;
+}
+.teamSwitch,
+.fanLink,
+.openRanks,
+.forecast {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 640;
+}
+.teamSwitch {
+  padding: 14px 16px;
+  justify-content: space-between;
+  background: var(--shade);
+  border-bottom: 1px solid var(--line);
+}
+.teamSwitch select {
+  min-width: 0;
+  max-width: 58%;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 10px;
+  color: var(--ink);
+}
+.forecast,
+.scorerLine {
+  background: var(--shade);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  margin: 8px 16px;
+}
+.forecast svg {
+  color: #9763f5;
+  flex-shrink: 0;
+}
+.forecast p,
+.scorerLine p {
+  font-weight: 460;
+  color: var(--sub);
+  margin: 5px 0 0;
+  font-size: 13px;
+}
+.scorerLine {
+  margin: 10px 0;
+}
+.fanLink,
+.openRanks {
+  color: var(--green);
+  font-size: 13px;
+  margin-top: 10px;
+}
+.openRanks {
+  margin: 14px auto;
+  padding: 10px;
+}
+.periodHeading {
+  margin: 16px;
+}
+@media (max-height: 680px) {
+  .hosted:has(.fanNav button:not(:first-child)[aria-pressed='true']) .pinned {
+    position: relative;
+    top: auto;
+  }
+}
+@media (max-width: 700px) {
+  .hostContent .switches {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .hostContent .switches button {
+    justify-content: center;
+    padding: 6px 2px;
+    font-size: clamp(10px, 2.9vw, 12px);
+  }
+}

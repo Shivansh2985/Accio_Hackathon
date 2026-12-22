@@ -22,7 +22,9 @@
     "gemini:smoke": "tsx test/gemini-smoke.ts",
     "lighthouse": "tsx test/lighthouse.ts",
     "browser:upgrade": "tsx test/upgrade.ts",
-    "gemini:host": "tsx test/gemini-host.ts"
+    "gemini:host": "tsx test/gemini-host.ts",
+    "browser:fans": "tsx test/fan-browser.ts",
+    "review": "tsx test/review.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",

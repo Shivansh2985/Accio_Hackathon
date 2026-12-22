@@ -1,3 +1,4 @@
+import { wireBall } from '../shared/host.ts'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createClient } from 'redis'
 import type { Server } from 'node:http'
@@ -90,7 +91,7 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
         }
         if (event.type === 'ball') {
           if (event.seq <= last) return
-          if (last && event.seq !== last + 1) {
+          if (room === 'demo' && last && event.seq !== last + 1) {
             ws.close(1012)
             return
           }
@@ -119,6 +120,31 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
             ws.close(1008, 'Unknown match')
             return
           }
+          if (fixture && since !== null) {
+            const balls = fixture.board.deliveries
+            if (fixture.sample && last < (balls[0]?.id ?? 0) - 1) {
+              while (ws.readyState === WebSocket.OPEN) {
+                const past = await q(
+                  'select detail from sample_archive where match_id=$1 and seq>$2 and seq<$3 order by seq limit 100',
+                  [room, last, balls[0].id],
+                )
+                if (!past.length) break
+                for (const row of past) {
+                  const evt = wireBall(room, row.detail)
+                  send(evt, JSON.stringify(evt))
+                }
+                while (ws.bufferedAmount > 256000 && ws.readyState === WebSocket.OPEN)
+                  await new Promise((r) => setTimeout(r, 10))
+              }
+            }
+            for (const d of balls)
+              if (d.id > last) {
+                const evt = wireBall(room, d)
+                send(evt, JSON.stringify(evt))
+                while (ws.bufferedAmount > 256000 && ws.readyState === WebSocket.OPEN)
+                  await new Promise((r) => setTimeout(r, 10))
+              }
+          }
           ws.send(
             JSON.stringify({
               type: 'ready',
@@ -128,7 +154,12 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
             }),
           )
           for (const item of queue)
-            if (!fixture || item[0].version > fixture.version || item[0].type === 'line') send(...item)
+            if (
+              !fixture ||
+              item[0].version > fixture.version ||
+              ['line', 'chat', 'leaderboard'].includes(item[0].type)
+            )
+              send(...item)
           queue.length = 0
           buffering = false
           return

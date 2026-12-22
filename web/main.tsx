@@ -244,7 +244,7 @@ function App() {
         ) : demo ? (
           <Demo session={session} login={login} modal={modal} show={show} />
         ) : match ? (
-          <Hosted key={match} id={match} />
+          <Hosted key={match} id={match} session={session} login={login} />
         ) : (
           <Home />
         )}

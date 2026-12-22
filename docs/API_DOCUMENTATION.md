@@ -7,6 +7,12 @@ Use JSON and an Authorization header containing `Bearer <token>` for protected r
 | GET /api/schedule | Public list of discovery cards including demos |
 | GET /api/matches/:id | Public hosted fixture with setup, board, version and updated time |
 | GET /api/matches/:id/balls?since=0 | Hosted active deliveries with event IDs above the cursor and current version. Re-fetch the board to see deletions |
+| GET, POST /api/matches/:id/predictions | Signed-in history and `{innings,over,bucket}` pick. Use the snapshot's nextOver. Optional loop guards against rollover |
+| GET /api/matches/:id/leaderboard | Public top 20 for this match |
+| GET, POST /api/matches/:id/chat | Public latest 60 messages. Signed-in writes send `{text}` |
+| POST /api/matches/:id/ask | Public `{question}` returns `{answer}` from the match board |
+| GET /api/matches/:id/forecast | Hosted estimate and source. No bucket before data or without an open over |
+| POST /api/matches/:id/simulate | Only demo admins can advance the simulator. Other match IDs reject fans and return 409 for admins |
 | GET /api/matches/:id/head-to-head | Up to ten other completed manual matches with the same team names, excluding drafts |
 | GET /api/admin | Signed-in user's permitted matches. Global admin also sees the library and health |
 | POST /api/admin/teams | Global admin sends name, uppercase code and ordered players array |
@@ -37,4 +43,4 @@ An edit target is the original record ID. An undo target counts active operation
 
 ## Socket protocol
 
-Connect to `/ws?matchId=demo&since=123` for ordered ball messages followed by a snapshot and live events. Demo scores use seq. Chat, leaderboard, commentary and summary have separate types. MatchId lobby receives ready and listing messages. A hosted ID receives ready with a full fixture, then revision and optional line messages. Use version to ignore duplicates and refetch on gaps. Consumers must replace the full board on a correction. Hosted revisions include non-ball operations. Demo predictions, social features and automatic simulation are specific to the demo.
+Connect to `/ws?matchId=demo&since=123` for ordered ball messages followed by a snapshot and live events. Demo scores use seq. Chat, leaderboard, commentary and summary have separate types. MatchId lobby receives ready and listing messages. A hosted ID receives ready with a full fixture, then revision and optional line messages. Use version to ignore duplicates and refetch on gaps. Consumers must replace the full board on a correction. Hosted revisions include non-ball operations. For a hosted ID, pass `since` to replay missed `ball` messages before `ready`. Their increasing seq equals the original delivery event ID, with gaps for other commands. New deliveries have a ball followed by a revision. Apply the revision once to update the board. Use ready and full correction snapshots to remove undone entries. Chat and leaderboard events carry the match ID.

@@ -38,6 +38,7 @@ export type Outcome = {
   bat: number
   extra?: 'wd' | 'nb' | 'b' | 'lb'
   extras?: number
+  fielder?: string
   wicket?: 'caught' | 'bowled' | 'run out' | 'lbw'
 }
 export function innings(index: number) {
@@ -89,8 +90,19 @@ export function simulate(s: State): Outcome {
   if (x < 0.025) return { bat: 0, extra: 'wd', extras: 1 }
   if (x < 0.038) return { bat: choose([0, 1, 2, 4]), extra: 'nb', extras: 1 }
   if (x < 0.065) return { bat: 0, extra: choose(['lb', 'b']), extras: choose([1, 2]) }
-  if (x < 0.112 && (!s.cards.at(-1)?.freeHit || s.cards.at(-1)?.ended))
-    return { bat: 0, wicket: choose(['caught', 'bowled', 'run out', 'lbw', 'caught']) }
+  if (x < 0.112 && (!s.cards.at(-1)?.freeHit || s.cards.at(-1)?.ended)) {
+    const wicket = choose<NonNullable<Outcome['wicket']>>([
+      'caught',
+      'bowled',
+      'run out',
+      'lbw',
+      'caught',
+    ])
+    const batting = (s.innings - 1 + Number(s.cards.at(-1)!.ended)) % 2
+    const fielder =
+      wicket === 'caught' || wicket === 'run out' ? choose(players[1 - batting]) : undefined
+    return { bat: 0, wicket, fielder }
+  }
   return { bat: choose([0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 4, 4, 4, 6]) }
 }
 export function applyBall(previous: State, input: Outcome, timestamp = Date.now()) {
@@ -137,7 +149,10 @@ export function applyBall(previous: State, input: Outcome, timestamp = Date.now(
   bowler.streak = wicket && wicket !== 'run out' ? (bowler.streak ?? 0) + 1 : 0
   if (bowler.streak === 3) milestones.push('Hat-trick')
   if (wicket) {
-    batter.out = wicket + (wicket === 'run out' ? '' : ' b ' + bowler.name)
+    batter.out =
+      wicket +
+      (input.fielder ? ' (' + input.fielder + ')' : '') +
+      (wicket === 'run out' ? '' : ' b ' + bowler.name)
     c.partnership = 0
     if (wicket !== 'run out') bowler.wickets++
     if (++c.wickets < 10) c.striker = c.wickets + 1
@@ -181,6 +196,7 @@ export function applyBall(previous: State, input: Outcome, timestamp = Date.now(
     runs,
     legal,
     wicket,
+    fielder: input.fielder,
     overEnd,
     inningsEnd: c.ended,
     milestones,

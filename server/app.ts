@@ -429,6 +429,7 @@ export async function build(cfg: Config) {
     auth,
     { ...ai, key: cfg.model === false ? undefined : process.env.GEMINI_API_KEY },
     cfg.interval,
+    classify,
   )
   let busy = false
   const timer = cfg.interval

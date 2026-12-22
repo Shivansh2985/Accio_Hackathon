@@ -15,7 +15,7 @@ Local verification on macOS arm64 using Node 24.1, Chrome, PGlite, PostgreSQL an
 | [08 · Testing and security](PHASE_08_VERIFICATION_REPORT.md) | PASSED |
 | [09 · Local release package](PHASE_09_VERIFICATION_REPORT.md) | PARTIALLY PASSED |
 
-See the [workspace upgrades, screenshots and live Gemini result](WORKSPACE_UPGRADE.md).
+See the [submission checklist and published fan tests](SUBMISSION_READINESS.md) and [workspace upgrades, screenshots and live Gemini result](WORKSPACE_UPGRADE.md).
 
 ## Reproduce locally
 

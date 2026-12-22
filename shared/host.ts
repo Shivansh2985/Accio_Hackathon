@@ -173,6 +173,7 @@ export type Delivery = {
   moment: string
 }
 export type Board = {
+  loop?: number
   status: 'upcoming' | 'live' | 'paused' | 'completed'
   result: string
   periods: Period[]
@@ -240,5 +241,35 @@ export function listing(f: Fixture): Listing {
     status: b.status,
     line: situation(b, c),
     featured: c.featured,
+  }
+}
+
+// A wide or no-ball opens an over even when the count of legal balls is still zero.
+export function nextHosted(board: Board) {
+  const p = board.periods.at(-1)
+  const loop = board.loop ?? 1
+  if (board.status === 'upcoming') return { loop, innings: 1, over: 1 }
+  if (!p || board.status !== 'live' || p.closed) return null
+  const innings = board.periods.length
+  const last = board.deliveries.at(-1)
+  const over = last && last.innings === innings ? last.over + 1 : 1
+  if (p.limit && over > p.limit) return null
+  return { loop, innings, over }
+}
+export function wireBall(id: string, d: Delivery) {
+  return {
+    ...d,
+    type: 'ball',
+    matchId: id,
+    seq: d.id,
+    commentary: d.text,
+    timestamp: d.at,
+    score: {
+      runs: d.total,
+      wickets: d.lost,
+      legalBalls: d.num,
+      overs: Math.floor(d.num / 6) + '.' + (d.num % 6),
+      runRate: d.num ? +((6 * d.total) / d.num).toFixed(2) : 0,
+    },
   }
 }

@@ -1,3 +1,5 @@
+import { fanRoutes, fanSchema, settle, publishRanks } from './fans.ts'
+import { nextHosted, wireBall } from '../shared/host.ts'
 import { squads } from './squads.ts'
 import { isDeepStrictEqual } from 'node:util'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -36,6 +38,7 @@ const migration = [
   'CREATE TABLE IF NOT EXISTS access_log(id uuid primary key,match_id text references fixtures,actor uuid references users,subject uuid references users,role text,at bigint)',
   'CREATE TABLE IF NOT EXISTS ai_usage_logs(match_id text,revision int,provider text,latency int,tokens int,outcome text,at bigint)',
   'CREATE TABLE IF NOT EXISTS visits(id uuid,visitor uuid,match_id text,device text,source text,region text,started bigint,touched bigint,views int,disconnections int,installed boolean,delay int,primary key(id,match_id))',
+  ...fanSchema,
   'CREATE INDEX IF NOT EXISTS memberships_user ON match_members(user_id,match_id)',
   'CREATE INDEX IF NOT EXISTS fixture_date ON fixtures(updated DESC) WHERE NOT draft',
   'CREATE INDEX IF NOT EXISTS scored_at ON scoring_events(at)',
@@ -77,7 +80,7 @@ export function demoListing(s: State): Listing {
           : 'Australia need ' + need + ' from ' + (120 - p.legalBalls) + ' balls',
   }
 }
-function cycle(b: Board, c: Setup, at: number) {
+function cycle(b: Board, c: Setup, at: number, id = (b.deliveries.at(-1)?.id ?? 0) + 1) {
   const p = b.periods.at(-1)!
   if (!p.bowler || !p.striker || !p.partner) {
     const names = b.squads[p.team].filter(
@@ -97,11 +100,15 @@ function cycle(b: Board, c: Setup, at: number) {
   }
   const n = Math.random()
   applyEvent(b, c, {
-    id: b.deliveries.length + 1,
+    id,
     at,
     cmd:
       n < 0.047
-        ? { kind: 'ball', out: 'caught' }
+        ? {
+            kind: 'ball',
+            out: 'caught',
+            fielder: b.squads[1 - p.team][Math.floor(Math.random() * b.squads[1 - p.team].length)],
+          }
         : { kind: 'ball', bat: [0, 0, 0, 1, 1, 1, 2, 4, 6][Math.floor(Math.random() * 9)] },
   })
 }
@@ -272,8 +279,10 @@ export async function hosting(
   auth: (req: FastifyRequest) => Promise<Fan>,
   writer: Writer,
   interval: number,
+  classify?: (text: string) => Promise<number[]>,
 ) {
   await migrate(db)
+  fanRoutes(app, db, bus, auth, writer.choose, classify)
   const q = db.query
   const health = metrics(app, db, bus, auth)
   const lobby = (f: Fixture) => bus.publish({ type: 'listing', matchId: 'lobby', item: listing(f) })
@@ -288,6 +297,9 @@ export async function hosting(
     }
     const { deliveries, ...board } = f.board
     const delta = action === 'record' || action === 'sample'
+    const ball = deliveries.at(-1)
+    if (ball && (action === 'sample' || (action === 'record' && ball.id === f.version)))
+      await bus.publish({ ...wireBall(f.id, ball), version: f.version })
     await bus.publish({
       type: 'revision',
       matchId: f.id,
@@ -311,7 +323,7 @@ export async function hosting(
   app.get('/api/matches/:id', async (req) => {
     const f = await fixture(q, param(req))
     requireRule(!f.draft, 'Match not found.', 404)
-    return f
+    return { ...f, nextOver: nextHosted(f.board), seq: f.board.deliveries.at(-1)?.id ?? 0 }
   })
   app.get('/api/matches/:id/head-to-head', async (req) => {
     const f = await fixture(q, param(req))
@@ -331,7 +343,20 @@ export async function hosting(
     const { since } = z
       .object({ since: z.coerce.number().int().nonnegative().default(0) })
       .parse(req.query)
-    return { version: f.version, balls: f.board.deliveries.filter((d) => d.id > since) }
+    const archived = f.sample
+      ? (
+          await q(
+            'select detail from sample_archive where match_id=$1 and seq>$2 and seq<$3 order by seq',
+            [f.id, since, f.board.deliveries[0]?.id ?? 0],
+          )
+        ).map((r) => r.detail)
+      : []
+    return {
+      version: f.version,
+      balls: [...archived, ...f.board.deliveries.filter((d) => d.id > since)].map((d) =>
+        wireBall(f.id, d),
+      ),
+    }
   })
   app.get('/api/admin', async (req) => {
     const u = await auth(req),
@@ -560,11 +585,14 @@ export async function hosting(
         key,
       ])
       await persist(tx, f, action !== 'record')
-      return { value: await details(tx, f, role), changed: true }
+      const ranked =
+        action !== 'record' || cmd?.kind === 'ball' ? await settle(tx, f, action !== 'record') : false
+      return { value: await details(tx, f, role), changed: true, ranked }
     })
     if (out.changed) {
       const f = out.value
       await announce(f, action)
+      if (out.ranked) await publishRanks(bus, q, f)
       const d = f.board.deliveries.find((v) => v.id === (action === 'edit' ? target : f.version))
       if (
         d &&
@@ -592,11 +620,17 @@ export async function hosting(
             const f = await db.transaction(async (tx) => {
               const row = await fixture(tx, id, true)
               if (Date.now() - row.updated < interval) return
+              const seq = (row.board.deliveries.at(-1)?.id ?? 0) + 1
               if (row.board.status === 'completed') {
-                row.board = blank(row.setup)
+                await tx(
+                  "insert into sample_archive select $1,(d->>'id')::int,d from jsonb_array_elements($2::jsonb) d on conflict do nothing",
+                  [id, JSON.stringify(row.board.deliveries)],
+                )
+                row.board = { ...blank(row.setup), loop: (row.board.loop ?? 1) + 1 }
                 applyEvent(row.board, row.setup, { id: 0, cmd: { kind: 'start' }, at: Date.now() })
               }
-              cycle(row.board, row.setup, Date.now())
+              cycle(row.board, row.setup, Date.now(), seq)
+              await settle(tx, row)
               row.version++
               row.updated = Date.now()
               await tx('update fixtures set board=$1,version=$2,updated=$3 where id=$4', [
@@ -607,7 +641,10 @@ export async function hosting(
               ])
               return row
             })
-            if (f) await announce(f, 'sample')
+            if (f) {
+              await announce(f, 'sample')
+              if (f.board.deliveries.at(-1)!.num % 6 === 0) await publishRanks(bus, q, f)
+            }
           }
         } catch {
           console.warn('Sample update deferred')

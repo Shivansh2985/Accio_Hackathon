@@ -114,14 +114,18 @@ export function Auth({ onLogin }: { onLogin: (s: Session) => void }) {
     </>
   )
 }
-export function Leaders({ rows }: { rows: Leader[] }) {
+export function Leaders({ rows, hosted = false }: { rows: Leader[]; hosted?: boolean }) {
   return (
     <>
       <h2>
         <Trophy size={22} />
         Leaderboard
       </h2>
-      <p>Top fans by prediction points across all demo matches.</p>
+      <p>
+        {hosted
+          ? 'Top fans by prediction points in this match.'
+          : 'Top fans by prediction points across all demo matches.'}
+      </p>
       {!rows.length ? (
         <p className="empty">No scores yet. Predict an over to get on the board.</p>
       ) : (
@@ -142,8 +146,14 @@ export function Prediction({
   login,
   state,
   leaders,
-}: Props & { state: State; leaders: () => void }) {
-  const target = nextOver(state)
+  hosted,
+}: Props & {
+  state?: State
+  leaders: () => void
+  hosted?: { id: string; target: ReturnType<typeof nextOver>; refresh: number; team: string }
+}) {
+  const target = hosted?.target ?? nextOver(state!)
+  const path = hosted ? '/api/matches/' + hosted.id + '/predictions' : '/predictions'
   const [history, setHistory] = useState<{ predictions: PickRow[]; me?: Leader }>({ predictions: [] })
   const [error, fail] = useState(''),
     [busy, wait] = useState(false),
@@ -155,11 +165,11 @@ export function Prediction({
       (p) => p.loop === target.loop && p.innings === target.innings && p.over === target.over,
     )
   const scored = history.predictions.find((p) => p.points !== null)
-  const c = state.cards.at(-1)!
+  const c = state?.cards.at(-1)
   useEffect(() => {
     let stale = false
     if (session)
-      api('/predictions', undefined, session)
+      api(path, undefined, session)
         .then((x) => {
           if (!stale) setHistory(x)
         })
@@ -167,14 +177,14 @@ export function Prediction({
     return () => {
       stale = true
     }
-  }, [session, key, c.overRuns.length, c.ended, c.legalBalls % 6 === 0])
+  }, [session, key, c?.overRuns.length, c?.ended, c && c.legalBalls % 6 === 0, hosted?.refresh, path])
   async function submit(bucket: string) {
     if (!session) return login()
     wait(true)
     fail('')
     try {
-      await api('/predictions', { ...target, bucket }, session)
-      setHistory(await api('/predictions', undefined, session))
+      await api(path, { ...target, bucket }, session)
+      setHistory(await api(path, undefined, session))
     } catch (e: any) {
       fail(e.message)
     } finally {
@@ -195,7 +205,11 @@ export function Prediction({
       </div>
       <p>
         How many runs in <b>over {target.over}</b>?
-        {target.innings !== state.innings ? ' (' + (target.innings === 1 ? 'IND' : 'AUS') + ')' : ''}
+        {hosted
+          ? ' · ' + hosted.team
+          : target.innings !== state!.innings
+            ? ' (' + (target.innings === 1 ? 'IND' : 'AUS') + ')'
+            : ''}
       </p>
       <div className="options">
         {buckets.map((b) => (
@@ -233,7 +247,7 @@ export function Prediction({
     </section>
   )
 }
-export function Ask() {
+export function Ask({ matchId = 'demo' }: { matchId?: string }) {
   const [question, set] = useState(''),
     [error, fail] = useState(''),
     [reply, show] = useState(''),
@@ -261,7 +275,7 @@ export function Ask() {
     set(q)
     show('')
     try {
-      show((await api('/ask', { question: q })).answer)
+      show((await api('/api/matches/' + matchId + '/ask', { question: q })).answer)
     } catch (e: any) {
       fail(e.message)
     } finally {
@@ -319,7 +333,12 @@ export function Ask() {
     </section>
   )
 }
-export function ChatRoom({ session, login, chats }: Props & { chats: Chat[] }) {
+export function ChatRoom({
+  session,
+  login,
+  chats,
+  matchId = 'demo',
+}: Props & { chats: Chat[]; matchId?: string }) {
   const [text, set] = useState(''),
     [error, fail] = useState(''),
     [busy, wait] = useState(false)
@@ -330,7 +349,7 @@ export function ChatRoom({ session, login, chats }: Props & { chats: Chat[] }) {
     wait(true)
     fail('')
     try {
-      await api('/chat', { text }, session)
+      await api('/api/matches/' + matchId + '/chat', { text }, session)
       set('')
     } catch (e: any) {
       fail(e.message)

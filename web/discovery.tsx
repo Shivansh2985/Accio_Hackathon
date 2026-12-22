@@ -24,11 +24,12 @@ export function matchLink(id: string) {
   return '#/match/' + id
 }
 export function watch(room: string, notify: (msg: any) => void, connected: (online: boolean) => void) {
+  let cursor: number | undefined =
+    room === 'lobby' ? undefined : read('fixture:' + room)?.board?.deliveries?.at(-1)?.id
   let socket: WebSocket | undefined,
     closed = false,
     delay = 500,
-    timer: number,
-    last = 0
+    timer: number
   function open() {
     if (closed || !navigator.onLine) return
     const opened = performance.now()
@@ -38,18 +39,18 @@ export function watch(room: string, notify: (msg: any) => void, connected: (onli
         location.host +
         '/ws?matchId=' +
         encodeURIComponent(room) +
-        '&since=' +
-        last,
+        (Number.isSafeInteger(cursor) ? '&since=' + cursor : ''),
     ))
     ws.onmessage = (e) => {
       if (ws !== socket || closed) return
       const msg = JSON.parse(e.data)
+      if (msg.type === 'ball') cursor = msg.seq
+      if (msg.fixture?.board) cursor = msg.fixture.board.deliveries.at(-1)?.id ?? 0
       if (msg.type === 'ready') {
         msg.handshake = performance.now() - opened
         connected(true)
         delay = 500
       }
-      if (msg.version && room !== 'lobby') last = Math.max(last, msg.version)
       notify(msg)
     }
     ws.onclose = () => {

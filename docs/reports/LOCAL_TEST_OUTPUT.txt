@@ -1,0 +1,80 @@
+Krikbuzz Live | Selected local test output | 22 December 2026
+
+Isolated fan and admin logins verified
+
+✔ HTTP + WebSocket contract, roles, locks, scoring, chat and restart (482.81725ms)
+✔ Data Saver and slow network hints suppress motion (0.428916ms)
+✔ suppress replay, slow handshakes, lag and bursts, then resume after two timely balls (0.104625ms)
+✔ milestones on crossing only and bowler streak survives an intervening over (1.811083ms)
+✔ disk restart resumes from exact cursor and stored state (1380.583042ms)
+✔ two automatic simulators, no duplicate ticks, surviving instance keeps bowling (4396.966458ms)
+✔ extras, strike, legal overs and run rate (1.03525ms)
+✔ all out, chase, loop and uninterrupted sequence (0.468833ms)
+✔ 20 overs and prediction buckets (3.058625ms)
+✔ grounding and moderation (1.391209ms)
+✔ maiden excludes byes, a wide does not consume a free hit (0.238833ms)
+✔ demo commentary and scorecard credit the recorded fielder (0.214125ms)
+✔ wides, no-ball run-out, free hit, strike and over-end wicket (2.52475ms)
+✔ all out, tie, super over, early chase, interruption and Test declarations (0.562958ms)
+✔ bowler changes, substitutions, overthrows, penalties, byes and retirement (0.550625ms)
+✔ Gemini accepts only valid choices and retry is bounded (2.044042ms)
+✔ draft isolation, match roles, conflicting commands, correction replay, late AI and metrics (278.234125ms)
+✔ 10 editable squads, 150 role assignments and 6 formats pass publication checks (4.734958ms)
+✔ fielders belong to the on-field opposition and corrections update dismissal credit (1.544083ms)
+✔ role library survives publication, draft resumption and partial squad selection (138.821125ms)
+✔ published fan centre isolates chat, grounds answers, replays in order and rescores corrected overs (361.607834ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9391.713
+
+Forecast Local AI · 11+ runsCurrent rate · 24.00 · Estimate only
+Hosted commentary attempts 6 model selections 6
+Published fixture Chrome 390px and 1300px passed. Match-specific prediction lock, forecast, grounded Ask, two-client chat, team dropdown, named catch and live 10 points. No page or HTTP errors.
+
+Write one lively cricket com Rohit Sharma beats the field for four off Josh Hazlewood!
+Rohit Sharma beats the field for four off Josh Hazlewood!
+Classify this cricket questi top
+Rohit Sharma is the top scorer for India with 4 runs off 1 ball.
+Is the following message an  No
+Moderation examples passed
+Summarize this cricket innin India 6/0 after 20.0 overs. Rohit Sharma led with 6 from 2 balls.
+India 6/0 after 20.0 overs. Rohit Sharma led with 6 from 2 balls.
+
+Chrome local 390x840 first view { lcp: 116, cls: 0.045336885672404646 }
+Discovery, theme, hosted score, undo, correction, offline catch-up, analytics and mobile widths passed
+
+Offline scorecard and team switching ok
+Account, prediction, chat and login ok
+Browser errors: []
+
+Desktop line, native PWA prompt, presets, 400 prevention, role filters, swaps, banners, burst, catch, run-out, bowler order passed
+Dashboard filters, interactive values, mobile width and JSON export passed. Zero API errors.
+
+Motion, reading position, offline replay and layout checks passed
+
+Synthetic hosted delivery verified {
+  source: 'gemini',
+  body: 'Four! Ann takes 4 runs off Em. NOR 4/0.',
+  latency: 1566,
+  tokens: 239
+}
+
+npm run load:local
+{
+  clients: 50,
+  first: 76,
+  end: 84,
+  live: 380,
+  replayed: 20,
+  missed: 0,
+  duplicates: 0,
+  outOfOrder: 0,
+  p95: 16,
+  max: 17,
+  offset: 0
+}

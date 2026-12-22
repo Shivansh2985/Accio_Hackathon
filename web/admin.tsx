@@ -637,7 +637,7 @@ function Console({ session, id }: Props & { id: string }) {
     return watch(
       id,
       (msg) => {
-        if (msg.type === 'ready' || msg.type === 'revision') void reload()
+        if (msg.type === 'ready' || msg.type === 'revision' || msg.type === 'line') void reload()
       },
       link,
     )
@@ -773,6 +773,15 @@ function Console({ session, id }: Props & { id: string }) {
             </div>
           </>
         )}
+        {b.deliveries.length > 0 && (
+          <div className="scorerLine" aria-live="polite">
+            <strong>Latest commentary</strong>
+            <p>{b.deliveries.at(-1)!.text}</p>
+          </div>
+        )}
+        <a className="fanLink" href={matchLink(id)}>
+          Open fan view · Predict, Ask &amp; Fan chat <ExternalLink size={14} />
+        </a>
         {error && !modal && <p role="alert">{error}</p>}
         {b.status === 'upcoming' && ctrl('Start match', 'start')}
         {b.status === 'paused' && ctrl('Resume play', 'resume')}

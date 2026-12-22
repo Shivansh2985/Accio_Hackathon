@@ -355,11 +355,23 @@ export function Stats({ card: c, full = false }: { card: Card; full?: boolean })
   )
 }
 export function Scorecard({ data }: { data: Centre }) {
+  const [team, pick] = useState('')
   return (
     <>
+      <label className="teamSwitch">
+        Batting team
+        <select aria-label="Batting team" value={team} onChange={(e) => pick(e.target.value)}>
+          <option value="">Current innings</option>
+          {teams.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+      </label>
+      {team && !data.state.cards.some((c) => c.team === team) && (
+        <p className="empty">{team} have yet to bat.</p>
+      )}
       {data.state.cards
-        .slice()
-        .reverse()
+        .filter((c) => (team ? c.team === team : c === data.state.cards.at(-1)))
         .map((c) => (
           <section key={c.team}>
             <h2 className="cardtitle">

@@ -1,6 +1,6 @@
 # Database and recovery model
 
-The executable schema lives in [db.ts](../server/db.ts) and [hosted.ts](../server/hosted.ts). Both run transactional, repeatable startup DDL. PostgreSQL uses transaction advisory locks for concurrent boot. The hosted migration records `001_hosting` in `migrations`. Back up before an upgrade. There is no automatic destructive down migration.
+The executable schema lives in [db.ts](../server/db.ts), [hosted.ts](../server/hosted.ts) and [fans.ts](../server/fans.ts). They run transactional, repeatable startup DDL. PostgreSQL uses transaction advisory locks for concurrent boot. The hosted migration records `001_hosting` in `migrations`. Back up before an upgrade. There is no automatic destructive down migration.
 
 | Relation | Key and interpretation |
 |---|---|
@@ -14,6 +14,9 @@ The executable schema lives in [db.ts](../server/db.ts) and [hosted.ts](../serve
 | match_members, access_log | One assigned role per match and user. Grant history records actor, subject, role and time |
 | scoring_events | Unique match and version, unique match and request UUID, actor, action, payload and timestamp |
 | innings, deliveries | Rebuildable period and delivery projections. Composite foreign key from deliveries to the corresponding innings |
+| fixture_chat | Match, author, body and server timestamp with a recency index |
+| fixture_picks | Unique match, user, loop, innings and over. Points are nullable until settlement |
+| sample_archive | Completed synthetic loops keyed by match and delivery sequence |
 | commentary | Match, original delivery ID and revision with selected line and provider |
 | ai_usage_logs | Hosted inference attempts with revision, measured latency, outcome and optional token count |
 | visits | One heartbeat row per tab session and page, visitor ID, coarse dimensions, timestamps, view and drop counts, standalone mode and last sync delay |
@@ -24,4 +27,4 @@ Settings and the latest snapshot share a fixture row. Player figures are derived
 
 ## Recovery
 
-Read publication settings and events by ascending version. Fold record, undo and edit actions into active entries. Apply the pure projector in server/scoring.ts. Compare totals, legal balls, wickets, player figures and status with the saved board. Templates and scorer notes are deterministic. Generated line variants are optional enrichment. Correction replay regenerates automatic lines so obsolete facts disappear. Save corrected projections in one transaction. Use a restored copy for disaster-recovery tests. Synthetic samples cycle and keep only their current board. The demo keeps all loops.
+Read publication settings and events by ascending version. Fold record, undo and edit actions into active entries. Apply the pure projector in server/scoring.ts. Compare totals, legal balls, wickets, player figures and status with the saved board. Templates and scorer notes are deterministic. Generated line variants are optional enrichment. Correction replay regenerates automatic lines so obsolete facts disappear. Save corrected projections in one transaction. Use a restored copy for disaster-recovery tests. The 003_fans migration enables future sample loop archives. Older overwritten sample loops cannot be recovered. The demo keeps all loops.
