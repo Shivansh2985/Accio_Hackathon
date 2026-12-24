@@ -95,10 +95,18 @@ export function metrics(
       totals.get(row.visitor)!.add(row.id)
     }
     const returns = [...totals.values()].filter((x) => x.size > 1).length
-    const ai = await db.query("select * from ai_usage_logs where at>=$1 and ($2='' or match_id=$2)", [
-      from,
-      match,
-    ])
+    const [ai] = await db.query(
+      `select count(*)::int as calls,count(*) filter(where outcome='ok')::int as ok,round(avg(latency))::int as mean,sum(tokens)::float8 as tokens from ai_usage_logs where at>=$1 and ($2='' or match_id=$2)`,
+      [from, match],
+    )
+    const logs = await db.query(
+      `select match_id as id,revision,at::float8 as at,coalesce(requested,provider) as requested,provider,latency,tokens,outcome,detail from ai_usage_logs where at>=$1 and ($2='' or match_id=$2) order by at desc limit 50`,
+      [from, match],
+    )
+    const geminiLogs = await db.query(
+      `select match_id as id,revision,at::float8 as at,coalesce(requested,provider) as requested,provider,latency,tokens,outcome,detail from ai_usage_logs where at>=$1 and ($2='' or match_id=$2) and coalesce(requested,provider)='gemini' order by at desc limit 50`,
+      [from, match],
+    )
     const [{ size }] = await db.query('select pg_database_size(current_database())::float8 size')
     const [{ n, corrections }] = await db.query(
       "select count(*)::int n,count(*) filter(where action in ('edit','undo'))::int corrections from scoring_events where at>=$1 and ($2='' or match_id=$2)",
@@ -183,15 +191,13 @@ export function metrics(
         Corrections: corrections,
         'Correction %': n ? round((100 * corrections) / n) : null,
         'Database MiB': round(size / 1048576),
-        'AI calls': ai.length,
-        'AI success %': ai.length
-          ? round((ai.filter((v) => v.outcome === 'ok').length * 100) / ai.length)
-          : null,
-        'Mean AI ms': average(ai.map((v) => v.latency)),
-        'Reported AI tokens': ai.some((a) => a.tokens != null)
-          ? ai.reduce((s, a) => s + (a.tokens ?? 0), 0)
-          : null,
+        'AI calls': ai.calls,
+        'AI success %': ai.calls ? round((100 * ai.ok) / ai.calls) : null,
+        'Mean AI ms': ai.mean,
+        'Reported AI tokens': ai.tokens,
       },
+      logs,
+      geminiLogs,
       measuredAt: now,
       trend,
       hourly,

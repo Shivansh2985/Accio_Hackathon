@@ -6,8 +6,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { DB, Query } from './db.ts'
-import type { Fan, State } from '../shared/game.ts'
+import type { Fan } from '../shared/game.ts'
 import {
+  demoListing,
   emptySetup,
   bannerFor,
   listing,
@@ -19,6 +20,7 @@ import {
   type Board,
 } from '../shared/host.ts'
 import { applyEvent, blank, project, setup, team, command, validate, requireRule } from './scoring.ts'
+import type { CommentaryQueue } from './commentary.ts'
 import { writeComment, type Writer } from './writer.ts'
 import type { hub } from './hub.ts'
 import { metrics } from './metrics.ts'
@@ -37,6 +39,9 @@ const migration = [
   'CREATE TABLE IF NOT EXISTS deliveries(match_id text references fixtures,event_id int,num int,detail jsonb not null,primary key(match_id,event_id),foreign key(match_id,num) references innings)',
   'CREATE TABLE IF NOT EXISTS access_log(id uuid primary key,match_id text references fixtures,actor uuid references users,subject uuid references users,role text,at bigint)',
   'CREATE TABLE IF NOT EXISTS ai_usage_logs(match_id text,revision int,provider text,latency int,tokens int,outcome text,at bigint)',
+  'alter table ai_usage_logs add column if not exists requested text',
+  'alter table ai_usage_logs add column if not exists detail text',
+  'create table if not exists demo_ai_budget(day text primary key,used int not null)',
   'CREATE TABLE IF NOT EXISTS visits(id uuid,visitor uuid,match_id text,device text,source text,region text,started bigint,touched bigint,views int,disconnections int,installed boolean,delay int,primary key(id,match_id))',
   ...fanSchema,
   'CREATE INDEX IF NOT EXISTS memberships_user ON match_members(user_id,match_id)',
@@ -46,40 +51,6 @@ const migration = [
   'CREATE INDEX IF NOT EXISTS visit_time ON visits(touched)',
   "INSERT INTO migrations(name) VALUES('001_hosting') ON CONFLICT DO NOTHING",
 ]
-export function demoListing(s: State): Listing {
-  const p = s.cards.at(-1)!,
-    need = s.cards[0].runs + 1 - p.runs
-  return {
-    id: 'demo',
-    title: 'India vs Australia',
-    sample: true,
-    featured: true,
-    format: 'T20',
-    tournament: 'Krikbuzz Invitational',
-    venue: 'Wankhede Stadium, Mumbai',
-    date: '',
-    version: s.seq,
-    status: 'live',
-    teams: [
-      { name: 'India', code: 'IND' },
-      { name: 'Australia', code: 'AUS' },
-    ],
-    scores: [0, 1].map((i) => {
-      const a = s.cards[i]
-      return a ? a.runs + '/' + a.wickets + ' (' + a.overs + ')' : 'Yet to bat'
-    }),
-    line:
-      s.innings === 1
-        ? 'India batting · CRR ' + p.runRate.toFixed(2)
-        : p.ended
-          ? need === 1
-            ? 'Match tied'
-            : need <= 0
-              ? 'Australia won'
-              : 'India won'
-          : 'Australia need ' + need + ' from ' + (120 - p.legalBalls) + ' balls',
-  }
-}
 function cycle(b: Board, c: Setup, at: number, id = (b.deliveries.at(-1)?.id ?? 0) + 1) {
   const p = b.periods.at(-1)!
   if (!p.bowler || !p.striker || !p.partner) {
@@ -120,6 +91,7 @@ function samples() {
     ['Bengaluru', 'Hyderabad', 'Metro League', 'T20', 'Bengaluru'],
     ['Indore', 'Surat', 'Coastal Cup', 'T10', 'Surat'],
   ]
+  if (process.env.COMPACT_CLOUD === 'true') return []
   return pairs.map(([a, b, cup, format, venue], i) => {
     const teams = [a, b].map((name, t) => ({
       name,
@@ -278,6 +250,7 @@ export async function hosting(
   bus: Bus,
   auth: (req: FastifyRequest) => Promise<Fan>,
   writer: Writer,
+  queue: CommentaryQueue,
   interval: number,
   classify?: (text: string) => Promise<number[]>,
 ) {
@@ -601,58 +574,58 @@ export async function hosting(
         f.setup.provider !== 'template' &&
         f.setup.language !== 'hi'
       )
-        void writeComment(db, bus, writer, f, d).catch(() =>
-          console.warn('Commentary fallback retained'),
-        )
+        if (!queue.enqueue(() => writeComment(db, bus, writer, f, d)))
+          console.warn('Commentary queue full. Kept instant call.')
     }
     return out.value
   })
   let ticking = false
-  const timer = interval
-    ? setInterval(async () => {
-        if (ticking) return
-        ticking = true
-        try {
-          for (const { id } of await q(
-            "select id from fixtures where sample and id in ('sample-1','sample-2','sample-3') and updated<=$1",
-            [Date.now() - interval],
-          )) {
-            const f = await db.transaction(async (tx) => {
-              const row = await fixture(tx, id, true)
-              if (Date.now() - row.updated < interval) return
-              const seq = (row.board.deliveries.at(-1)?.id ?? 0) + 1
-              if (row.board.status === 'completed') {
-                await tx(
-                  "insert into sample_archive select $1,(d->>'id')::int,d from jsonb_array_elements($2::jsonb) d on conflict do nothing",
-                  [id, JSON.stringify(row.board.deliveries)],
-                )
-                row.board = { ...blank(row.setup), loop: (row.board.loop ?? 1) + 1 }
-                applyEvent(row.board, row.setup, { id: 0, cmd: { kind: 'start' }, at: Date.now() })
+  const timer =
+    interval && process.env.COMPACT_CLOUD !== 'true'
+      ? setInterval(async () => {
+          if (ticking) return
+          ticking = true
+          try {
+            for (const { id } of await q(
+              "select id from fixtures where sample and id in ('sample-1','sample-2','sample-3') and updated<=$1",
+              [Date.now() - interval],
+            )) {
+              const f = await db.transaction(async (tx) => {
+                const row = await fixture(tx, id, true)
+                if (Date.now() - row.updated < interval) return
+                const seq = (row.board.deliveries.at(-1)?.id ?? 0) + 1
+                if (row.board.status === 'completed') {
+                  await tx(
+                    "insert into sample_archive select $1,(d->>'id')::int,d from jsonb_array_elements($2::jsonb) d on conflict do nothing",
+                    [id, JSON.stringify(row.board.deliveries)],
+                  )
+                  row.board = { ...blank(row.setup), loop: (row.board.loop ?? 1) + 1 }
+                  applyEvent(row.board, row.setup, { id: 0, cmd: { kind: 'start' }, at: Date.now() })
+                }
+                cycle(row.board, row.setup, Date.now(), seq)
+                await settle(tx, row)
+                row.version++
+                row.updated = Date.now()
+                await tx('update fixtures set board=$1,version=$2,updated=$3 where id=$4', [
+                  JSON.stringify(row.board),
+                  row.version,
+                  row.updated,
+                  id,
+                ])
+                return row
+              })
+              if (f) {
+                await announce(f, 'sample')
+                if (f.board.deliveries.at(-1)!.num % 6 === 0) await publishRanks(bus, q, f)
               }
-              cycle(row.board, row.setup, Date.now(), seq)
-              await settle(tx, row)
-              row.version++
-              row.updated = Date.now()
-              await tx('update fixtures set board=$1,version=$2,updated=$3 where id=$4', [
-                JSON.stringify(row.board),
-                row.version,
-                row.updated,
-                id,
-              ])
-              return row
-            })
-            if (f) {
-              await announce(f, 'sample')
-              if (f.board.deliveries.at(-1)!.num % 6 === 0) await publishRanks(bus, q, f)
             }
+          } catch {
+            console.warn('Sample update deferred')
+          } finally {
+            ticking = false
           }
-        } catch {
-          console.warn('Sample update deferred')
-        } finally {
-          ticking = false
-        }
-      }, interval)
-    : null
+        }, interval)
+      : null
   return () => {
     if (timer) clearInterval(timer)
   }

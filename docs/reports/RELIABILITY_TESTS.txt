@@ -1,0 +1,179 @@
+24 December 2026 · selected local test output
+
+Regression before changes
+FAIL cached high cursor replaced by live lobby
+FAIL small banner on constrained connection
+FAIL demo preview when full image disabled
+FAIL return from demo agrees with last ball
+FAIL lobby refresh with blocked sockets
+PASS match refresh with blocked sockets
+
+Final verification
+> krikbuzz-live@1.0.0 lint
+All matched files use Prettier code style!
+> krikbuzz-live@1.0.0 build
+✓ built in 1.25s
+> krikbuzz-live@1.0.0 test
+✔ HTTP + WebSocket contract, roles, locks, scoring, chat and restart (1955.495167ms)
+Archive sample · 512 deliveries 31740 bytes
+✔ compressed archive, HTTP pagination and socket replay agree across the hot boundary (1610.106416ms)
+✔ bounded commentary work, named dismissal, illegal ball explanation (0.415375ms)
+✔ Data Saver and slow network hints suppress motion (0.505917ms)
+✔ suppress replay, slow handshakes, lag and bursts, then resume after two timely balls (0.126542ms)
+✔ milestones on crossing only and bowler streak survives an intervening over (1.544834ms)
+✔ disk restart resumes from exact cursor and stored state (1956.61175ms)
+✔ extras, strike, legal overs and run rate (1.076541ms)
+✔ all out, chase, loop and uninterrupted sequence (0.484667ms)
+✔ 20 overs and prediction buckets (2.764709ms)
+✔ grounding and moderation (1.340167ms)
+✔ maiden excludes byes, a wide does not consume a free hit (0.372375ms)
+✔ demo commentary and scorecard credit the recorded fielder (0.516375ms)
+✔ wides, no-ball run-out, free hit, strike and over-end wicket (3.077125ms)
+✔ all out, tie, super over, early chase, interruption and Test declarations (0.569042ms)
+✔ bowler changes, substitutions, overthrows, penalties, byes and retirement (0.602208ms)
+✔ Gemini accepts only valid choices and retry is bounded (2.999416ms)
+✔ draft isolation, match roles, conflicting commands, correction replay, late AI and metrics (1603.576291ms)
+✔ 10 editable squads, 150 role assignments and 6 formats pass publication checks (4.972125ms)
+✔ fielders belong to the on-field opposition and corrections update dismissal credit (1.546375ms)
+✔ role library survives publication, draft resumption and partial squad selection (1666.323791ms)
+✔ published fan centre isolates chat, grounds answers, replays in order and rescores corrected overs (2140.405333ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 13912.066125
+> krikbuzz-live@1.0.0 cluster
+> krikbuzz-live@1.0.0 test
+✔ HTTP + WebSocket contract, roles, locks, scoring, chat and restart (815.420167ms)
+Archive sample · 512 deliveries 30870 bytes
+✔ compressed archive, HTTP pagination and socket replay agree across the hot boundary (2117.373125ms)
+✔ bounded commentary work, named dismissal, illegal ball explanation (0.474709ms)
+✔ Data Saver and slow network hints suppress motion (0.4925ms)
+✔ suppress replay, slow handshakes, lag and bursts, then resume after two timely balls (0.133166ms)
+✔ milestones on crossing only and bowler streak survives an intervening over (2.421834ms)
+✔ disk restart resumes from exact cursor and stored state (2348.288791ms)
+✔ two automatic simulators, no duplicate ticks, surviving instance keeps bowling (4424.830875ms)
+✔ extras, strike, legal overs and run rate (1.0575ms)
+✔ all out, chase, loop and uninterrupted sequence (0.442875ms)
+✔ 20 overs and prediction buckets (3.457791ms)
+✔ grounding and moderation (1.518458ms)
+✔ maiden excludes byes, a wide does not consume a free hit (0.249958ms)
+✔ demo commentary and scorecard credit the recorded fielder (0.217ms)
+✔ wides, no-ball run-out, free hit, strike and over-end wicket (2.597708ms)
+✔ all out, tie, super over, early chase, interruption and Test declarations (0.74475ms)
+✔ bowler changes, substitutions, overthrows, penalties, byes and retirement (0.83025ms)
+✔ Gemini accepts only valid choices and retry is bounded (3.021833ms)
+✔ draft isolation, match roles, conflicting commands, correction replay, late AI and metrics (315.270459ms)
+✔ 10 editable squads, 150 role assignments and 6 formats pass publication checks (5.895208ms)
+✔ fielders belong to the on-field opposition and corrections update dismissal credit (2.231375ms)
+✔ role library survives publication, draft resumption and partial squad selection (175.777ms)
+✔ published fan centre isolates chat, grounds answers, replays in order and rescores corrected overs (397.339167ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13574.292542
+> krikbuzz-live@1.0.0 browser:sync
+PASS cached high cursor replaced by live lobby
+PASS small banner on constrained connection
+PASS demo preview when full image disabled
+PASS return from demo agrees with last ball
+PASS lobby refresh with blocked sockets
+PASS match refresh with blocked sockets
+> krikbuzz-live@1.0.0 browser:fans
+Hosted commentary attempts 6 model selections 6
+Second-line catch and admin provider filters verified
+Published fixture Chrome 390px and 1300px passed. Match-specific prediction lock, forecast, grounded Ask, two-client chat, team dropdown, named catch and live 10 points. No page or HTTP errors.
+> krikbuzz-live@1.0.0 browser:platform
+Chrome local 390x840 first view { lcp: 148, cls: 0.04534694570269347 }
+Discovery, theme, hosted score, undo, correction, offline catch-up, analytics and mobile widths passed
+> krikbuzz-live@1.0.0 browser:upgrade
+Desktop line, native PWA prompt, presets, 400 prevention, role filters, swaps, banners, burst, catch, run-out, bowler order passed
+Dashboard filters, interactive values, mobile width and JSON export passed. Zero API errors.
+> krikbuzz-live@1.0.0 browser:motion
+Delivery 49 fifty animations 14
+Delivery 50 six animations 14
+Delivery 51 four animations 4
+Delivery 52 wicket animations 3
+Delivery 53 wicket animations 3
+Delivery 54 hat-trick animations 13
+Delivery 55 hundred animations 14
+Delivery 56 six animations 0
+Delivery 57 four animations 0
+Delivery 64 innings animations 3
+Delivery 65 six animations 14
+Delivery 75 win animations 14
+Motion, reading position, offline replay and layout checks passed
+> krikbuzz-live@1.0.0 browser
+Offline scorecard and team switching ok
+Account, prediction, chat and login ok
+Browser errors: []
+> krikbuzz-live@1.0.0 ai:smoke
+Moderation examples passed
+> krikbuzz-live@1.0.0 load:local
+{
+  clients: 50,
+  first: 76,
+  end: 84,
+  live: 331,
+  replayed: 69,
+  missed: 0,
+  duplicates: 0,
+  outOfOrder: 0,
+  maxBallGapMs: 2572,
+  p95: 11.5,
+  max: 12.5,
+  offset: 0.5
+}
+
+Docker with preloaded model
+754424670 bytes
+Warming worker 0 worker unavailable 0
+Warming worker 10 worker unavailable 0
+Cloud worker verified 1425 ms
+Cloud role, AI, chat, refusal of abuse, Ask and persisted commentary passed
+Verified new build and live demo 72f434c26905d46db063
+{
+  clients: 50,
+  first: 88,
+  end: 96,
+  live: 380,
+  replayed: 20,
+  missed: 0,
+  duplicates: 0,
+  outOfOrder: 0,
+  p95: 103.5,
+  max: 104.5,
+  offset: 0.5
+}
+Memory 271.2MiB / 512MiB
+Restart retained score at or beyond 96
+
+Docker with automatic model download
+Warming worker 0 worker unavailable 0
+Warming worker 10 worker unavailable 0
+Cloud worker verified 1834 ms
+Cloud role, AI, chat, refusal of abuse, Ask and persisted commentary passed
+Verified new build and live demo 72f434c26905d46db063
+{
+  clients: 50,
+  first: 90,
+  end: 98,
+  live: 380,
+  replayed: 20,
+  missed: 0,
+  duplicates: 0,
+  outOfOrder: 0,
+  maxBallGapMs: 2628,
+  p95: 28.5,
+  max: 30.5,
+  offset: 2.5
+}
+Memory 285.6MiB / 512MiB
+Restart retained score at or beyond 98

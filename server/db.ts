@@ -1,4 +1,3 @@
-import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
 import { initial, applyBall, simulate, type State } from '../shared/game.ts'
 import { lines } from './ai.ts'
@@ -10,8 +9,23 @@ const wrap =
   async (sql, args = []) =>
     (await client.query(sql, args)).rows
 export async function openDb(path: string) {
-  const pool = /^postgres(ql)?:/.test(path) ? new pg.Pool({ connectionString: path }) : null
-  const local = pool ? null : new PGlite(path)
+  const pool = /^postgres(ql)?:/.test(path)
+    ? new pg.Pool({
+        connectionString: path,
+        max: process.env.COMPACT_CLOUD === 'true' ? 5 : 10,
+        connectionTimeoutMillis: 8000,
+        ...(process.env.PG_CA_BASE64
+          ? {
+              ssl: {
+                ca: Buffer.from(process.env.PG_CA_BASE64, 'base64').toString(),
+                rejectUnauthorized: true,
+              },
+            }
+          : {}),
+      })
+    : null
+  pool?.on('error', () => console.warn('Postgres connection lost. Reconnecting on next use.'))
+  const local = pool ? null : new (await import('@electric-sql/pglite')).PGlite(path)
   const query = wrap(pool ?? local!)
   async function transaction<T>(fn: (q: Query) => Promise<T>) {
     if (local) return local.transaction((tx) => fn(wrap(tx)))
@@ -34,6 +48,7 @@ export async function openDb(path: string) {
       'CREATE TABLE IF NOT EXISTS users(id uuid PRIMARY KEY,email text UNIQUE NOT NULL,name text NOT NULL,password text NOT NULL,role text NOT NULL)',
       'CREATE TABLE IF NOT EXISTS matches(id text PRIMARY KEY,state jsonb NOT NULL,last_tick bigint NOT NULL)',
       'CREATE TABLE IF NOT EXISTS balls(seq bigint PRIMARY KEY,ball jsonb NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS ball_blocks(first_seq bigint primary key,last_seq bigint unique not null,payload bytea not null)',
       'CREATE TABLE IF NOT EXISTS predictions(user_id uuid REFERENCES users(id),loop integer,innings integer,over_no integer,bucket text NOT NULL,points integer,PRIMARY KEY(user_id,loop,innings,over_no))',
       'CREATE INDEX IF NOT EXISTS pending ON predictions(loop,innings,over_no) WHERE points IS NULL',
       'CREATE TABLE IF NOT EXISTS chat(id uuid PRIMARY KEY,user_id uuid REFERENCES users(id),body text NOT NULL,created bigint NOT NULL)',

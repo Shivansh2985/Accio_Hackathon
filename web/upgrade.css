@@ -167,16 +167,16 @@
 [data-scenery='on'] [data-banner='violet'] {
   --scenery: url('/banners/violet.jpg');
 }
-[data-scenery='on'] .fixture[data-banner='stadium'] {
+.fixture[data-banner='stadium'] {
   --scenery: url('/banners/stadium-small.jpg');
 }
-[data-scenery='on'] .fixture[data-banner='sunset'] {
+.fixture[data-banner='sunset'] {
   --scenery: url('/banners/sunset-small.jpg');
 }
-[data-scenery='on'] .fixture[data-banner='seam'] {
+.fixture[data-banner='seam'] {
   --scenery: url('/banners/seam-small.jpg');
 }
-[data-scenery='on'] .fixture[data-banner='violet'] {
+.fixture[data-banner='violet'] {
   --scenery: url('/banners/violet-small.jpg');
 }
 .fixture.spotlight .state:not(.live) {
@@ -314,8 +314,8 @@
 }
 .fixture.spotlight {
   background:
-    linear-gradient(90deg, #071932ea, #0a204472),
-    linear-gradient(0deg, #071932c9, transparent),
+    linear-gradient(90deg, #071932dc, #0a204437),
+    linear-gradient(0deg, #071932a8, transparent 62%),
     var(--scenery, none) center/cover #091a37;
 }
 .fanNav {
@@ -439,4 +439,30 @@
     padding: 6px 2px;
     font-size: clamp(10px, 2.9vw, 12px);
   }
+}
+
+/* Keep the small local artwork even if full-size scenery and motion are disabled. */
+html:not([data-scenery='on']) .hero,
+html:not([data-scenery='on']) .matchScore {
+  --scenery: url('/banners/stadium-small.jpg');
+}
+html:not([data-scenery='on']) .matchScore[data-banner='seam'] {
+  --scenery: url('/banners/seam-small.jpg');
+}
+html:not([data-scenery='on']) .matchScore[data-banner='violet'] {
+  --scenery: url('/banners/violet-small.jpg');
+}
+html:not([data-scenery='on']) .matchScore[data-banner='sunset'] {
+  --scenery: url('/banners/sunset-small.jpg');
+}
+.fixture.spotlight .fixtureRow span {
+  text-shadow:
+    0 1px 5px #06142b,
+    0 0 10px #06142b;
+}
+.latestText p,
+.history article p,
+.scorerLine p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }

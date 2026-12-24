@@ -1,3 +1,4 @@
+import { pageBalls } from './history.ts'
 import { wireBall } from '../shared/host.ts'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createClient } from 'redis'
@@ -54,6 +55,11 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
     limits.set(key, [...times, now])
     return true
   }
+  // Browsers hide protocol pings. A room heartbeat also detects half-open idle scorer connections.
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients)
+      if (ws.readyState === WebSocket.OPEN && !ws.bufferedAmount) ws.send('{"type":"heartbeat"}')
+  }, 7500)
   const alive = new WeakSet<WebSocket>()
   const ping = setInterval(() => {
     for (const [key, v] of limits) if (v.at(-1)! < Date.now() - 60000) limits.delete(key)
@@ -171,15 +177,12 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
           return
         }
         while (last < state.seq && ws.readyState === WebSocket.OPEN) {
-          const rows = await q(
-            'SELECT ball FROM balls WHERE seq>$1 AND seq<=$2 ORDER BY seq LIMIT 256',
-            [last, state.seq],
-          )
+          const rows = await pageBalls(q, last, Math.min(last + 256, state.seq))
           if (!rows.length) {
             ws.close(1012)
             return
           }
-          for (const { ball } of rows) send(ball, JSON.stringify(ball))
+          for (const ball of rows) send(ball, JSON.stringify(ball))
           while (ws.bufferedAmount > 256000 && ws.readyState === WebSocket.OPEN)
             await new Promise((r) => setTimeout(r, 10))
         }
@@ -196,6 +199,7 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
     count: () => wss.clients.size,
     allow,
     close: async () => {
+      clearInterval(heartbeat)
       clearInterval(ping)
       for (const ws of wss.clients) ws.close(1012)
       wss.close()

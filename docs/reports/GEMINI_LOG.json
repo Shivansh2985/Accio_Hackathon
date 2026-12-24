@@ -1,0 +1,11 @@
+{
+  "id": "25705739-1d71-4ebb-ada5-ee052a2e8cb6",
+  "revision": 3,
+  "at": 1798124307116,
+  "requested": "gemini",
+  "provider": "gemini",
+  "latency": 2851,
+  "tokens": 100,
+  "outcome": "ok",
+  "detail": "HTTP 200"
+}

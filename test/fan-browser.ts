@@ -23,7 +23,8 @@ try {
     assert.equal(res.statusCode, 200, url)
     return res.json()
   }
-  const owner = (await post('auth/login', admin)).token
+  const account = await post('auth/login', admin)
+  const owner = account.token
   const auth = await post('auth/signup', {
     name: 'Meera',
     email: 'fan@example.org',
@@ -130,6 +131,7 @@ try {
     .locator('.latest p')
     .filter({ hasText: /Adam Zampa.*Abhishek Sharma.*Josh Inglis/ })
     .waitFor()
+  await page.waitForFunction(() => document.querySelector('.latest p')?.textContent?.includes('\n'))
   await shot(page, 'leaderboard')
   // Let the bounded worker finish even when the scorer sent five deliveries in a burst.
   for (let i = 0; i < 60; i++) {
@@ -148,6 +150,14 @@ try {
     if (i === 59) throw Error('Commentary did not finish in time')
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
+  await guest.addInitScript((s) => localStorage.setItem('session', JSON.stringify(s)), account)
+  await guest.goto(base + '/?review=1#/admin/analytics')
+  await guest.getByLabel('Commentary provider').selectOption('all')
+  await guest.locator('.logRow').nth(5).waitFor()
+  await guest.locator('.providerLogs').screenshot({ path: dir + 'providers.png' })
+  await guest.getByLabel('Commentary provider').selectOption('gemini')
+  await guest.getByText('No matching commentary jobs yet.').waitFor()
+  console.log('Second-line catch and admin provider filters verified')
   assert.deepEqual(errors, [])
   console.log(
     'Published fixture Chrome 390px and 1300px passed. Match-specific prediction lock, forecast, grounded Ask, two-client chat, team dropdown, named catch and live 10 points. No page or HTTP errors.',

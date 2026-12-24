@@ -8,7 +8,7 @@ const files = [
         /\.(woff2|css|js|jpg|svg|png|webmanifest)$/.test(x) &&
         x !== 'sw.js' &&
         x !== 'stadium.jpg' &&
-        !x.startsWith('banners/'),
+        (!x.startsWith('banners/') || x.endsWith('-small.jpg')),
     )
     .map((x) => '/' + x),
 ]

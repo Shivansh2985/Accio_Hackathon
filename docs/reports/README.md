@@ -17,6 +17,8 @@ Local verification on macOS arm64 using Node 24.1, Chrome, PGlite, PostgreSQL an
 
 See the [submission checklist and published fan tests](SUBMISSION_READINESS.md) and [workspace upgrades, screenshots and live Gemini result](WORKSPACE_UPGRADE.md).
 
+[Latest reliability, provider and container tests](LIVE_RELIABILITY.md) · [Cloud release guide](../NO_CARD_CLOUD.md)
+
 ## Reproduce locally
 
 After setup, run the following from the repository root. The cluster script requires local PostgreSQL and Redis executables. The browser tests require Google Chrome. Lighthouse uses a pinned CLI via npx.

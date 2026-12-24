@@ -33,14 +33,15 @@ export function createAI(enabled = true) {
   const choose: Choose = async (prompt, choices) => {
     if (!ready || waiting.size >= 8) return
     const id = ++serial
+    const deadline = process.env.COMPACT_CLOUD === 'true' ? 4800 : 2200
     return new Promise((resolve) => {
-      const timer = setTimeout(() => waiting.get(id)?.(), 2200)
+      const timer = setTimeout(() => waiting.get(id)?.(), deadline)
       waiting.set(id, (value) => {
         clearTimeout(timer)
         waiting.delete(id)
         resolve(value && choices.includes(value) ? value : undefined)
       })
-      child?.send({ id, prompt, choices, expires: Date.now() + 2100 })
+      child?.send({ id, prompt, choices, expires: Date.now() + deadline - 100 })
     })
   }
   return { choose, ready: () => ready, close: () => child?.kill() }
@@ -56,9 +57,13 @@ export function lines(b: Ball) {
     const total = b.runs + ' run' + (b.runs === 1 ? '' : 's')
     const detail =
       extra === 'wd'
-        ? 'Wide. The ball must be bowled again.'
+        ? b.inningsEnd
+          ? 'Wide.'
+          : 'Wide. The ball must be bowled again.'
         : extra === 'nb'
-          ? 'No-ball' + (r ? ' plus ' + r + ' off the bat' : '') + '. Free hit next.'
+          ? 'No-ball' +
+            (r ? ' plus ' + r + ' off the bat' : '') +
+            (b.inningsEnd ? '.' : '. Free hit next.')
           : (extra === 'b' ? 'Bye' : 'Leg bye') + (b.runs === 1 ? '' : 's') + '. No runs off the bat.'
     return [pair + detail, pair + total + '. ' + detail, d + ' bowls to ' + a + '. ' + detail]
   }

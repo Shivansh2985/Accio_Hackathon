@@ -46,10 +46,20 @@ try {
   assert.equal(scored.board.periods[0].runs, 4)
   for (let i = 0; i < 85; i++) {
     const [line] = await a.db.query(
-      'select source,body,latency,tokens from commentary c join ai_usage_logs u using (match_id,revision) where match_id=$1',
+      'select source,body,latency,tokens,requested,detail,outcome,at::float8 as at from commentary c join ai_usage_logs u using (match_id,revision) where match_id=$1',
       [m.id],
     )
     if (line) {
+      const logs = (
+        await a.app.inject({
+          url: '/api/admin/analytics?match=' + m.id,
+          headers: { authorization: 'Bearer ' + token },
+        })
+      ).json().geminiLogs
+      assert.equal(logs.length, 1)
+      assert(!JSON.stringify(logs).includes(process.env.GEMINI_API_KEY!))
+      console.log('Admin provider log', JSON.stringify(logs[0]))
+      assert.match(line.body, /\n/)
       assert.equal(line.source, 'gemini')
       assert.match(line.body, /4\/0/)
       console.log('Synthetic hosted delivery verified', line)

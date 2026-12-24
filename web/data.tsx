@@ -1,3 +1,4 @@
+import { demoListing, type Listing } from '../shared/host'
 import { DeliveryTiming, useConditions } from './network'
 import { useEffect, useState } from 'react'
 import type { Ball, State, Leader, Chat, Fan } from '../shared/game'
@@ -36,7 +37,11 @@ export function save(key: string, x: unknown) {
   }
 }
 export function useLive() {
-  const [data, set] = useState<Centre | null>(() => read('centre'))
+  const [data, set] = useState<Centre | null>(() => {
+    const cached: Centre | null = read('centre')
+    const recent = read('schedule')?.find((x: Listing) => x.id === 'demo')
+    return navigator.onLine && recent && cached && recent.version > cached.state.seq ? null : cached
+  })
   const [status, setStatus] = useState('Connecting')
   const [slow, setSlow] = useState(false)
   const [freshSeq, mark] = useState<number | null>(null)
@@ -79,6 +84,27 @@ export function useLive() {
       if (navigator.onLine)
         timer = window.setTimeout(connect, Math.min(10000, 500 * 2 ** retry++) + Math.random() * 350)
     }
+    const backup = window.setInterval(async () => {
+      if (
+        disposed ||
+        connecting ||
+        !navigator.onLine ||
+        document.hidden ||
+        ws?.readyState === WebSocket.OPEN
+      )
+        return
+      try {
+        const fresh: Centre = await api('/centre?limit=24')
+        if (
+          !disposed &&
+          (!ws || ws.readyState !== 1) &&
+          (!current || fresh.state.seq >= current.state.seq)
+        )
+          update(fresh)
+      } catch {
+        /* reconnect owns retry */
+      }
+    }, 2500)
     let connecting = false
     async function connect() {
       if (disposed || connecting) return
@@ -190,6 +216,16 @@ export function useLive() {
     void connect()
     return () => {
       disposed = true
+      clearInterval(backup)
+      if (current) {
+        save('centre', { ...current, balls: current.balls.slice(0, 48) })
+        const schedule: Listing[] | null = read('schedule')
+        if (schedule)
+          save(
+            'schedule',
+            schedule.map((x) => (x.id === 'demo' ? demoListing(current!.state) : x)),
+          )
+      }
       clearTimeout(timer)
       clearTimeout(watchdog)
       ws?.close()

@@ -2,6 +2,8 @@
 
 The selected scope is local execution with deployment files. No service, domain, subscription, public endpoint or billing change was created. A local host with existing resources and local AI has no external service fee. Public uptime and free external quotas cannot be guaranteed.
 
+For the card-free single-node cloud target, use [the cloud checklist](NO_CARD_CLOUD.md). The default Dockerfile below is for a larger self-managed installation. The cloud Dockerfile requires PostgreSQL and includes its compact inference model.
+
 ## Reproducible Node installation
 
 Use Node 24 and the committed lockfile. From a clean checkout run the following commands.
@@ -28,7 +30,7 @@ docker compose logs --tail 40
 docker compose down
 ```
 
-Skip the model step for templates or remote-only use. Keep the volume between restarts. Test the image on the target CPU, including native model dependencies. The local Docker daemon was unavailable during this verification. The Compose configuration was validated separately.
+Skip the model step for templates or remote-only use. Keep the volume between restarts. Test the image on the target CPU, including native model dependencies. The Compose configuration was validated separately. See the [latest Docker profile test](reports/LIVE_RELIABILITY.md).
 
 ## Storage, migration and two-node configuration
 

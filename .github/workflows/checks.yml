@@ -1,10 +1,26 @@
-name: Checks
-on: [push, pull_request]
+name: Krikbuzz checks and release
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release:
+        type: boolean
+        required: true
+        description: Promote tested main to the connected cloud host
+        default: false
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -13,3 +29,58 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm test
+      - name: Test two nodes and failover
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql redis-server
+          export PATH="$(pg_config --bindir):$PATH"
+          npm run cluster
+      - name: Check scorer, fans, sockets and motion in Chrome
+        run: |
+          mkdir -p .data
+          npm run browser:sync
+          npm run browser:upgrade
+          npm run browser:platform
+          npm run browser:motion
+          npm run browser:fans
+          npm run browser
+      - name: Build and exercise the release image with temporary PostgreSQL
+        run: |
+          docker build -f Dockerfile.cloud -t krikbuzz-verify:cloud .
+          bash test/cloud.sh
+  promote:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.release) || (github.event_name == 'push' && vars.AUTO_RELEASE == 'true'))
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Advance only to the current tested main commit
+        run: |
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          git push origin HEAD:refs/heads/release
+  smoke:
+    needs: promote
+    if: vars.LIVE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Wait for this exact build then check 50 fans
+        env:
+          LIVE_URL: ${{ vars.LIVE_URL }}
+        run: |
+          node test/release.mjs "$LIVE_URL"
+          npm run loadtest -- "$LIVE_URL"

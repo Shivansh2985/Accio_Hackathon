@@ -1,5 +1,7 @@
 # Phase 09 · Local release package
 
+See the [24 December follow-up](LIVE_RELIABILITY.md) for current socket, commentary, container and cloud results.
+
 **PARTIALLY PASSED**
 
 ## Implemented

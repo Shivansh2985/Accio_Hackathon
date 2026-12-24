@@ -24,7 +24,8 @@
     "browser:upgrade": "tsx test/upgrade.ts",
     "gemini:host": "tsx test/gemini-host.ts",
     "browser:fans": "tsx test/fan-browser.ts",
-    "review": "tsx test/review.ts"
+    "review": "tsx test/review.ts",
+    "browser:sync": "tsx test/sync.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",

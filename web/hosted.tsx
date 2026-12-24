@@ -286,6 +286,7 @@ export default function Hosted({
       }
     }
     if (!latest) void refresh()
+    let connected = false
     const stop = watch(
       id,
       (msg) => {
@@ -303,6 +304,7 @@ export default function Hosted({
           lag(clock.slow)
           resetFeed((x) => x + 1)
           mark(0)
+          latest = null
           replace(msg.fixture)
           return
         }
@@ -351,9 +353,16 @@ export default function Hosted({
           updated: msg.updated,
         })
       },
-      link,
+      (on) => {
+        connected = on
+        link(on)
+      },
     )
+    const poll = setInterval(() => {
+      if (!connected && navigator.onLine && !document.hidden) void refresh()
+    }, 2500)
     return () => {
+      clearInterval(poll)
       active = false
       stop()
     }

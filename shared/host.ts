@@ -1,3 +1,4 @@
+import type { State } from './game.ts'
 export const formats = ['T10', 'T20', 'ODI', 'Test', 'Custom', 'Gully'] as const
 export const dismissals = [
   'bowled',
@@ -271,5 +272,40 @@ export function wireBall(id: string, d: Delivery) {
       overs: Math.floor(d.num / 6) + '.' + (d.num % 6),
       runRate: d.num ? +((6 * d.total) / d.num).toFixed(2) : 0,
     },
+  }
+}
+
+export function demoListing(s: State): Listing {
+  const p = s.cards.at(-1)!,
+    need = s.cards[0].runs + 1 - p.runs
+  return {
+    id: 'demo',
+    title: 'India vs Australia',
+    sample: true,
+    featured: true,
+    format: 'T20',
+    tournament: 'Krikbuzz Invitational',
+    venue: 'Wankhede Stadium, Mumbai',
+    date: '',
+    version: s.seq,
+    status: 'live',
+    teams: [
+      { name: 'India', code: 'IND' },
+      { name: 'Australia', code: 'AUS' },
+    ],
+    scores: [0, 1].map((i) => {
+      const a = s.cards[i]
+      return a ? a.runs + '/' + a.wickets + ' (' + a.overs + ')' : 'Yet to bat'
+    }),
+    line:
+      s.innings === 1
+        ? 'India batting · CRR ' + p.runRate.toFixed(2)
+        : p.ended
+          ? need === 1
+            ? 'Match tied'
+            : need <= 0
+              ? 'Australia won'
+              : 'India won'
+          : 'Australia need ' + need + ' from ' + (120 - p.legalBalls) + ' balls',
   }
 }

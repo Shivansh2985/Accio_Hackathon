@@ -201,6 +201,17 @@ export function applyBall(previous: State, input: Outcome, timestamp = Date.now(
     inningsEnd: c.ended,
     milestones,
     timestamp,
+    // Freeze facts at release so a later AI response never uses a newer scorecard.
+    figures: {
+      runs: batter.runs,
+      balls: batter.balls,
+      fours: batter.fours,
+      sixes: batter.sixes,
+      overRuns: c.overRuns[index],
+      wickets: bowler.wickets,
+      conceded: bowler.runs,
+      needed: s.innings === 2 ? Math.max(0, s.cards[0].runs + 1 - c.runs) : null,
+    },
     score: {
       runs: c.runs,
       wickets: c.wickets,

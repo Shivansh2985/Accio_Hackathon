@@ -28,3 +28,7 @@ Settings and the latest snapshot share a fixture row. Player figures are derived
 ## Recovery
 
 Read publication settings and events by ascending version. Fold record, undo and edit actions into active entries. Apply the pure projector in server/scoring.ts. Compare totals, legal balls, wickets, player figures and status with the saved board. Templates and scorer notes are deterministic. Generated line variants are optional enrichment. Correction replay regenerates automatic lines so obsolete facts disappear. Save corrected projections in one transaction. Use a restored copy for disaster-recovery tests. The 003_fans migration enables future sample loop archives. Older overwritten sample loops cannot be recovered. The demo keeps all loops.
+
+## Compact cloud history
+
+The optional compact profile keeps recent rows in balls. When the head reaches a multiple of 512, a locked transaction stores the oldest eligible 512 deliveries as a gzip-compressed JSON block in ball_blocks. The same transaction removes those hot rows. HTTP and WebSocket readers use one ordered union per page across both stores. The latest 512 or more remain available for delayed commentary and scorecard bootstrapping. Include both tables in backups. Compact mode retains local demo AI telemetry for seven days. The demo_ai_budget table counts optional Gemini jobs per UTC day. The ai_usage_logs relation records requested and final providers plus status details.

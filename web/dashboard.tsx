@@ -4,7 +4,20 @@ import type { Fixture } from '../shared/host'
 import { Radio, Users, Eye, Clock3, Download, Activity } from 'lucide-react'
 import './dashboard.css'
 type Stats = Record<string, string | number | null>
+type Usage = {
+  at: number
+  requested: string
+  provider: string
+  revision: number
+  latency: number
+  tokens: number | null
+  detail: string | null
+  outcome: string
+  id: string
+}
 type Data = {
+  logs: Usage[]
+  geminiLogs: Usage[]
   audience: Stats
   system: Stats
   devices: Record<string, number>
@@ -18,6 +31,7 @@ type Data = {
 }
 export function Dashboard({ session }: { session: Session; matches: Fixture[] }) {
   const [data, show] = useState<Data>(),
+    [gemini, onlyGemini] = useState(true),
     [days, range] = useState(7),
     [match, select] = useState(''),
     [pending, wait] = useState(true),
@@ -258,7 +272,7 @@ export function Dashboard({ session }: { session: Session; matches: Fixture[] })
             <div className="reportCard">
               <h3>AI commentary</h3>
               <strong className="bigValue">{unit(s['AI success %'], '%')}</strong>
-              <p>Hosted calls that yielded a valid line.</p>
+              <p>Commentary jobs with a verified model selection.</p>
               <Figures stats={s} keys={['AI calls', 'Reported AI tokens', 'Mean AI ms']} />
             </div>
             <div className="reportCard">
@@ -276,6 +290,48 @@ export function Dashboard({ session }: { session: Session; matches: Fixture[] })
                 ]}
               />
             </div>
+          </div>
+          <div className="reportCard providerLogs">
+            <div className="reportHeader">
+              <div>
+                <h3>Commentary logs</h3>
+                <p>Latest 50 jobs in the selected period. Times are local. No prompts or keys.</p>
+              </div>
+              <select
+                aria-label="Commentary provider"
+                value={gemini ? 'gemini' : 'all'}
+                onChange={(e) => onlyGemini(e.target.value === 'gemini')}
+              >
+                <option value="gemini">Gemini requests</option>
+                <option value="all">All providers</option>
+              </select>
+            </div>
+            {!(gemini ? data.geminiLogs : data.logs).length ? (
+              <p>No matching commentary jobs yet.</p>
+            ) : (
+              <div className="logRows" tabIndex={0} aria-label="Commentary log entries">
+                {(gemini ? data.geminiLogs : data.logs).map((r, i) => (
+                  <div className="logRow" key={r.at + '-' + i}>
+                    <div>
+                      <b>
+                        {data.matches[r.id] || r.id} · #{r.revision}
+                      </b>
+                      <small>{new Date(r.at).toLocaleString()}</small>
+                    </div>
+                    <div>
+                      <b>{r.requested === r.provider ? r.provider : r.requested + ' → ' + r.provider}</b>
+                      <small>
+                        {r.detail || 'Legacy record'} · {r.outcome}
+                      </small>
+                    </div>
+                    <div>
+                      <b>{r.latency} ms</b>
+                      <small>{r.tokens === null ? 'Tokens unavailable' : r.tokens + ' tokens'}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
           <p>
             — means no measurement. Duration and browser counts are estimates. A session page counts one

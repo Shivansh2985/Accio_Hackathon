@@ -4,6 +4,10 @@ import { randomBytes } from 'node:crypto'
 import * as push from 'web-push'
 import { build } from './app.ts'
 const env = process.env
+if (env.COMPACT_CLOUD === 'true' && !/^postgres(ql)?:/.test(env.DATABASE_URL || ''))
+  throw Error('Cloud mode requires persistent PostgreSQL')
+if (env.PG_CA_BASE64 && /[?&]ssl/i.test(env.DATABASE_URL || ''))
+  throw Error('Remove ssl parameters from DATABASE_URL when using PG_CA_BASE64')
 mkdirSync('.data', { recursive: true })
 const file = '.data/keys.json'
 if (!existsSync(file))

@@ -387,3 +387,38 @@
     gap: 4px;
   }
 }
+.providerLogs {
+  margin-top: 18px;
+}
+.logRows {
+  max-height: 380px;
+  overflow: auto;
+  margin-top: 12px;
+}
+.logRow {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 0.7fr;
+  gap: 15px;
+  border-top: 1px solid var(--line);
+  padding: 13px 0;
+  align-items: center;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.logRow small {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+  margin-top: 5px;
+}
+.logRow div:last-child {
+  text-align: right;
+}
+@media (max-width: 600px) {
+  .logRow {
+    grid-template-columns: 1fr 1fr;
+  }
+  .logRow div:first-child {
+    grid-column: 1/-1;
+  }
+}

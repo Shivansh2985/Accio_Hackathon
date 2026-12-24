@@ -1,5 +1,7 @@
 # Krikbuzz Live submission review
 
+See the [24 December follow-up](LIVE_RELIABILITY.md) for current socket, commentary, container and cloud results.
+
 **22 December 2026 · local verification**
 
 The core match-centre flows work locally. Publishing a match now opens a scorer console with an **Open fan view** link. A manually scored match needs a scorer to start play and record deliveries. The `demo` match advances automatically.

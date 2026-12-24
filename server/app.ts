@@ -1,5 +1,8 @@
+import { Readable } from 'node:stream'
+import { compact, streamBalls, blockSize } from './history.ts'
 import { gzipSync } from 'node:zlib'
-import { hosting, demoListing } from './hosted.ts'
+import { hosting } from './hosted.ts'
+import { demoListing } from '../shared/host.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { extname } from 'node:path'
@@ -18,7 +21,9 @@ import {
   type Outcome,
   type State,
 } from '../shared/game.ts'
-import { answer, commentary, createAI, lines, moderate, summarize, abusive } from './ai.ts'
+import { CommentaryQueue } from './commentary.ts'
+import { writeDemo } from './writer.ts'
+import { answer, createAI, lines, moderate, summarize, abusive } from './ai.ts'
 import { openDb, leaderboard, messages, snapshot } from './db.ts'
 import { hub } from './hub.ts'
 import { classifier } from './moderation.ts'
@@ -151,6 +156,8 @@ export async function build(cfg: Config) {
       })
     }
   }
+  const revision = existsSync('release-id') ? readFileSync('release-id', 'utf8').trim() : 'development'
+  app.get('/api/version', () => ({ revision }))
   app.get('/api/health', () => ({ status: 'ok' }))
   app.get('/api/time', () => ({ now: Date.now() }))
   async function auth(req: FastifyRequest): Promise<Fan> {
@@ -213,21 +220,17 @@ export async function build(cfg: Config) {
     ],
   }))
   app.get(root, async () => match(await snapshot(q)))
-  app.get(root + '/balls', async (req) => {
+  app.get(root + '/balls', async (req, reply) => {
     const { since, before } = z
       .object({
         since: z.coerce.number().int().nonnegative().default(0),
         before: z.coerce.number().int().positive().optional(),
       })
       .parse(req.query)
-    return {
-      balls: (
-        await q('SELECT ball FROM balls WHERE seq>$1 AND seq<$2 ORDER BY seq', [
-          since,
-          before ?? Number.MAX_SAFE_INTEGER,
-        ])
-      ).map((x) => x.ball),
-    }
+    const end = Math.min((await snapshot(q)).seq, (before ?? Number.MAX_SAFE_INTEGER) - 1)
+    return reply
+      .type('application/json')
+      .send(Readable.from(streamBalls(q, since, end), { objectMode: false }))
   })
   app.get(root + '/centre', (req) => {
     const { limit } = z
@@ -306,7 +309,7 @@ export async function build(cfg: Config) {
     const { question } = z.object({ question: z.string().trim().min(1).max(220) }).parse(req.body)
     if (!(await bus.allow('ask:' + req.ip, 60, 60000))) fail(429, 'Too many questions. Please wait.')
     const state = await snapshot(q)
-    const last = /last|previous/i.test(question)
+    const last = /last|previous|catch/i.test(question)
       ? (await q('SELECT ball FROM balls WHERE seq=$1', [state.seq]))[0].ball
       : undefined
     return { answer: await answer(question, state, ai.choose, last) }
@@ -385,19 +388,18 @@ export async function build(cfg: Config) {
     await bus.publish({ type: 'snapshot', state })
     await bus.publish({ type: 'listing', matchId: 'lobby', item: demoListing(state) })
     if (ball.overEnd) await bus.publish({ type: 'leaderboard', leaders: await leaderboard(q) })
-    if (ball.wicket) void notify(ball.commentary).catch(console.error)
-    if (ai.ready()) {
-      void commentary(ball, ai.choose)
-        .then(async (text) => {
-          if (!text) return
-          await q(
-            "UPDATE balls SET ball=jsonb_set(ball,'{commentary}',to_jsonb($1::text)) WHERE seq=$2",
-            [text, ball.seq],
-          )
-          await bus.publish({ type: 'commentary', ballSeq: ball.seq, text })
-        })
-        .catch(console.error)
+    if (process.env.COMPACT_CLOUD === 'true' && ball.seq % blockSize === 0) {
+      void compact(db, ball.seq)
+        .then(() =>
+          q("delete from ai_usage_logs where match_id='demo' and requested='local' and at<$1", [
+            Date.now() - 7 * 86400000,
+          ]),
+        )
+        .catch(() => console.warn('Archive deferred'))
     }
+    if (ball.wicket) void notify(ball.commentary).catch(console.error)
+    if (cfg.model !== false && !queue.enqueue(() => writeDemo(db, bus, writer, ball)))
+      console.warn('Commentary queue full. Kept instant call.')
     if (ball.inningsEnd) {
       const card = state.cards.at(-1)!
       void summarize(card, ai.choose)
@@ -422,23 +424,19 @@ export async function build(cfg: Config) {
     if ((await auth(req)).role !== 'admin') fail(403, 'Admin access required.')
     return bowl()
   })
-  const stopHosting = await hosting(
-    app,
-    db,
-    bus,
-    auth,
-    { ...ai, key: cfg.model === false ? undefined : process.env.GEMINI_API_KEY },
-    cfg.interval,
-    classify,
-  )
-  let busy = false
+  const queue = new CommentaryQueue()
+  const writer = { ...ai, key: cfg.model === false ? undefined : process.env.GEMINI_API_KEY }
+  const stopHosting = await hosting(app, db, bus, auth, writer, queue, cfg.interval, classify)
+  let busy = false,
+    due = 0
   const timer = cfg.interval
     ? setInterval(
         async () => {
-          if (busy) return
+          if (busy || Date.now() < due) return
           busy = true
           try {
-            await bowl(false)
+            const sent = await bowl(false)
+            if (sent) due = sent.timestamp + cfg.interval
           } catch (e) {
             console.error(e)
           } finally {
@@ -451,6 +449,7 @@ export async function build(cfg: Config) {
   const close = async () => {
     if (timer) clearInterval(timer)
     stopHosting()
+    await queue.close()
     ai.close()
     await bus.close()
     await app.close()

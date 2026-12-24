@@ -11,3 +11,4 @@ web/dist/
 **/*.gguf
 **/*.log
 **/.data/
+!Dockerfile.cloud

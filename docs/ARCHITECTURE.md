@@ -57,3 +57,9 @@ The single-process default simplifies setup. Embedded storage must have one owne
 ## Scaling considerations
 
 At 100,000 fans, a 4 KB state update every 2.5 seconds alone is about 160 MB/s before framing and other messages. The current hub filters a shared channel in each process. Use regional gateways with per-room subscribers, compact deltas, replay caches and independent AI queues. Keep one ordered writer per match. Partition ball history, materialize audience aggregates and paginate large audits. Hosted boards and historical rebuilds grow with innings length. Use periodic checkpoints before long tournaments. Local checks cover 50 clients and a separate two-node test.
+
+## Release profiles
+
+The low-resource cloud profile uses PostgreSQL, one app replica, a 135M parameter model and an in-process queue. The default local profile keeps the larger model, classifier and extra synthetic fixtures. Both publish an instant call before any model work and accept later updates for the same ball only. The queue is deliberately non-durable. Losing a pending job retains the instant call. Whole ball history remains durable. The compact profile compresses older blocks and streams range reads.
+
+The browser treats persisted schedule data as a preview. A new server session resets its watermark, so changing databases cannot pin an older high sequence on the home screen. On navigation the demo saves the latest score and matching listing. WebSocket replay resumes by sequence. A timeout, visibility refresh and fallback HTTP requests help recover disconnected clients. The fallback can take several seconds. Only the live WebSocket path is designed for sub-second delivery.

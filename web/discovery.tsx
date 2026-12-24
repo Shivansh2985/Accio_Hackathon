@@ -29,7 +29,8 @@ export function watch(room: string, notify: (msg: any) => void, connected: (onli
   let socket: WebSocket | undefined,
     closed = false,
     delay = 500,
-    timer: number
+    timer: number,
+    monitor: number
   function open() {
     if (closed || !navigator.onLine) return
     const opened = performance.now()
@@ -41,9 +42,18 @@ export function watch(room: string, notify: (msg: any) => void, connected: (onli
         encodeURIComponent(room) +
         (Number.isSafeInteger(cursor) ? '&since=' + cursor : ''),
     ))
+    const arm = (ms: number) => {
+      clearTimeout(monitor)
+      monitor = window.setTimeout(() => {
+        if (socket === ws && !closed) ws.close()
+      }, ms)
+    }
+    arm(6500)
     ws.onmessage = (e) => {
       if (ws !== socket || closed) return
+      arm(16000)
       const msg = JSON.parse(e.data)
+      if (msg.type === 'heartbeat') return
       if (msg.type === 'ball') cursor = msg.seq
       if (msg.fixture?.board) cursor = msg.fixture.board.deliveries.at(-1)?.id ?? 0
       if (msg.type === 'ready') {
@@ -55,6 +65,7 @@ export function watch(room: string, notify: (msg: any) => void, connected: (onli
     }
     ws.onclose = () => {
       if (ws !== socket || closed) return
+      clearTimeout(monitor)
       window.dispatchEvent(new Event('socket-lost'))
       connected(false)
       timer = window.setTimeout(open, delay + Math.random() * 300)
@@ -62,6 +73,7 @@ export function watch(room: string, notify: (msg: any) => void, connected: (onli
     }
   }
   function offline() {
+    clearTimeout(monitor)
     socket?.close()
     socket = undefined
     connected(false)
@@ -96,37 +108,58 @@ export function Home() {
     [cup, select] = useState('')
   useEffect(() => {
     let active = true
-    const refresh = () =>
-      api('/api/schedule')
-        .then((rows) => {
-          if (active) {
-            set((old) =>
-              rows.map(
-                (row: Listing) => old.find((x) => x.id === row.id && x.version > row.version) ?? row,
-              ),
-            )
-            fail(false)
-          }
-        })
-        .catch(() => fail(true))
+    // Cached sequence numbers may belong to a different server/database.
+    // Only compare against authoritative rows received during this connection.
+    let live = false,
+      request = 0
+    const seen = new Map<string, Listing>()
+    const refresh = async () => {
+      if (!navigator.onLine) return
+      const id = ++request
+      try {
+        const rows: Listing[] = await api('/api/schedule')
+        if (!active || request !== id) return
+        for (const row of rows)
+          if ((seen.get(row.id)?.version ?? -1) <= row.version) seen.set(row.id, row)
+        set([...seen.values()].sort((a, b) => a.id.localeCompare(b.id)))
+        fail(false)
+      } catch {
+        if (active && id === request) fail(true)
+      }
+    }
     void refresh()
     const stop = watch(
       'lobby',
       (e) => {
-        if (e.type === 'ready') void refresh()
-        if (e.type === 'listing')
+        if (e.type === 'ready') {
+          seen.clear()
+          void refresh()
+        }
+        if (e.type === 'listing') {
+          const item: Listing = e.item
+          if ((seen.get(item.id)?.version ?? -1) > item.version) return
+          seen.set(item.id, item)
           set((old) =>
-            (old.find((item) => item.id === e.item.id)?.version ?? 0) > e.item.version
-              ? old
-              : [...old.filter((x) => x.id !== e.item.id), e.item].sort((a, b) =>
-                  a.id.localeCompare(b.id),
-                ),
+            [...old.filter((x) => x.id !== item.id), item].sort((a, b) => a.id.localeCompare(b.id)),
           )
+        }
       },
-      link,
+      (on) => {
+        live = on
+        link(on)
+      },
     )
+    const poll = setInterval(() => {
+      if (!live && !document.hidden) void refresh()
+    }, 2500)
+    const resume = () => {
+      if (!document.hidden) void refresh()
+    }
+    document.addEventListener('visibilitychange', resume)
     return () => {
       active = false
+      clearInterval(poll)
+      document.removeEventListener('visibilitychange', resume)
       stop()
     }
   }, [])
@@ -161,7 +194,7 @@ export function Home() {
         {!online && (
           <span className="offline">
             <WifiOff size={16} />
-            {navigator.onLine ? 'Connecting' : 'Offline · saved scores'}
+            {navigator.onLine ? 'Syncing scores' : 'Offline · saved scores'}
           </span>
         )}
       </div>
@@ -202,6 +235,7 @@ export function Home() {
         {rows.map((m) => (
           <a
             data-banner={bannerFor(m.id, m.banner)}
+            data-version={m.version}
             className={'panel fixture' + (m.sample || m.banner ? ' spotlight' : '')}
             key={m.id}
             href={matchLink(m.id)}
@@ -209,7 +243,7 @@ export function Home() {
             <div className="heading">
               <div className="eyebrow">
                 <span className={'state ' + (online ? m.status : '')}>
-                  {online ? m.status : 'Saved'}
+                  {online || (navigator.onLine && !error) ? m.status : 'Saved'}
                 </span>
                 {m.format} {m.sample && ' · Demo'}
               </div>

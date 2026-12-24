@@ -25,6 +25,10 @@ self.addEventListener('fetch', (event) => {
     event.request.method !== 'GET'
   )
     return
+  if (url.pathname.endsWith('-small.jpg')) {
+    event.respondWith(caches.match(url.pathname).then((hit) => hit || fetch(event.request)))
+    return
+  }
   event.respondWith(
     fetch(event.request).catch(async () => (await caches.match(url.pathname)) || Response.error()),
   )

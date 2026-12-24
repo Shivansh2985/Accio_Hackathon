@@ -4,6 +4,12 @@ A mobile-first cricket match centre and scoring PWA. The same Node process serve
 
 [Phase verification and screenshots](docs/reports/README.md) · [Architecture](ARCHITECTURE.md) · [Submission checklist and test results](docs/reports/SUBMISSION_READINESS.md) · [Roadmap](docs/IMPLEMENTATION_ROADMAP.md) · [Database](docs/DATABASE_SCHEMA.md) · [API](docs/API_DOCUMENTATION.md) · [Scoring](docs/SCORING_ENGINE.md) · [AI](docs/AI_COMMENTARY.md) · [Security](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT_GUIDE.md)
 
+## Release guide
+
+[Card-free cloud setup and CI/CD](docs/NO_CARD_CLOUD.md) · [Score sync, AI and release evidence](docs/reports/LIVE_RELIABILITY.md)
+
+The regular local profile includes all simulators. The smaller [cloud profile](Dockerfile.cloud) runs the required always-live demo and user fixtures with external PostgreSQL, one app instance, a smaller model and compressed history. The checked-in workflow verifies main. Promotion requires manual selection or enabling AUTO_RELEASE. The hosting dashboard must be connected first.
+
 ## Run locally
 
 Use Node 24, npm and a supported native inference platform. Tested on macOS arm64 with Node 24.1. From a fresh checkout run
@@ -60,7 +66,10 @@ Copy missing values from [the environment example](.env.example) into a private 
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Shared Web Push credentials and contact URI. Single-node demo generates keys. Provide a real contact for deployment. |
 | `SIM_INTERVAL_MS` | Default 2500, accepted range 100–2800. |
 | `MODEL_PATH`, `AI_DISABLED` | Qwen GGUF path and optional disable flag. Moderation files are under `.data/mod`. |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional server-only commentary for opted-in manual matches. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional server-only commentary for opted-in games. |
+| `GEMINI_DEMO`, `GEMINI_DEMO_LIMIT` | Optional demo selection, disabled by default. Limit applies to jobs per UTC day. A transient failure can retry once. |
+| `GEMINI_DIAGNOSTICS` | Log sanitized provider status locally. Analytics shows the most recent 50 jobs, filtered by provider, date and match. |
+| `COMPACT_CLOUD`, `PG_CA_BASE64` | Cloud container configuration and encoded PostgreSQL CA. Use the cloud guide. |
 | `LOG_REQUESTS` | Set true for structured response timing. |
 
 ## Contract
@@ -69,6 +78,7 @@ Relative paths below use `/api/matches/:id`. Use `demo` for the always-live matc
 
 | Method and path | Input and result |
 |---|---|
+| GET /api/version | Cloud source fingerprint or development |
 | GET /api/health | `{"status":"ok"}` |
 | POST /api/auth/signup | `{email,password,name}` → `{token,user}`, always a fan |
 | POST /api/auth/login | `{email,password}` → `{token,user}` |
@@ -116,6 +126,7 @@ Chat uses local word rules, the [quantized Toxic-BERT classifier](https://huggin
 | `npm test` | Rules, contracts, race handling, replay, role checks, restart and refusal cases. The cluster test skips without test services. |
 | `npm run cluster` | Starts temporary local PostgreSQL and Redis on 55128 and 56380, runs two Fastify instances, verifies cross-node fan-out, shared limits and automatic failover, then stops the services. Requires initdb, pg_ctl, redis-server and openssl on PATH. |
 | `npm run browser` | Isolated headless Google Chrome journey, desktop and 360 px, account, chat, predictions, Q&A, offline reload and reconnect. Screenshots in `.data/`. |
+| `npm run browser:sync` | Inject an old cache, a constrained network and a blocked socket. Verify fallback images and score consistency |
 | `npm run browser:fans` | Two Chrome contexts for published match picks, AI forecast, chat, Q&A, team selection, named dismissal and points |
 | `npm run review -- --check` | Verify the isolated test logins without printing passwords |
 | `npm run ai:smoke` | Real local inference for questions, commentary, summary and moderation examples |
@@ -137,7 +148,7 @@ See [asset provenance](docs/assets.md) for the stadium artwork.
 
 The score, current players and latest delivery stay together above the tabs. Select the player strip for the detailed batting and bowling figures. Earlier commentary scrolls independently. Scrolling away from the top holds the visible entries in place, including across late commentary replacements. The new-ball count and Jump to latest button return you to the live end.
 
-The client requests the latest 24 balls on startup using `/centre?limit=24`. Older pages use the optional exclusive `before` cursor alongside `since` on `/balls`. The original endpoints keep their previous defaults. The stadium photo is optional and excluded from service worker precaching. Score and commentary render from the ball message as soon as it arrives. AI replacements do not trigger celebrations.
+The client requests the latest 24 balls on startup using `/centre?limit=24`. Older pages use the optional exclusive `before` cursor alongside `since` on `/balls`. The original endpoints keep their previous defaults. All four small banner previews are cached for slow and offline viewing. Full images remain outside the shell cache. Score and commentary render from the ball message as soon as it arrives. AI replacements do not trigger celebrations.
 
 Motion starts after WebSocket replay finishes. Save Data, 3G or slower, reported RTT of 400 ms or more, downlink below 1.5 Mbps, reduced-motion preferences, hidden tabs and offline states suppress effects. The browser also monitors socket handshake time, delayed deliveries and message bursts. These timing checks cover browsers without network hints. Event labels remain visible when effects are disabled. The simulation records batting milestones and per-bowler wicket streaks as part of the score update.
 

@@ -19,6 +19,7 @@ let missed = 0,
   outOfOrder = 0,
   replayed = 0
 const times: number[] = []
+const timestamps = new Map<number, number>()
 function fan(i: number) {
   let last = first,
     ws: WebSocket
@@ -30,6 +31,7 @@ function fan(i: number) {
       const b = JSON.parse(raw.toString())
       if (b.type === 'snapshot') live = true
       if (b.type !== 'ball') return
+      timestamps.set(b.seq, b.timestamp)
       if (seen.has(b.seq)) duplicates++
       if (b.seq !== last + 1) outOfOrder++
       seen.add(b.seq)
@@ -54,6 +56,9 @@ for (const f of fans) {
   for (let i = first + 1; i <= end; i++) if (!f.seen.has(i)) missed++
 }
 times.sort((a, b) => a - b)
+const gaps: number[] = []
+for (let i = first + 2; i <= end; i++) gaps.push(timestamps.get(i)! - timestamps.get(i - 1)!)
+const maxBallGapMs = Math.max(...gaps)
 console.log({
   clients: fans.length,
   first,
@@ -63,12 +68,14 @@ console.log({
   missed,
   duplicates,
   outOfOrder,
+  maxBallGapMs,
   p95: times[Math.floor(times.length * 0.95)],
   max: times.at(-1),
   offset,
 })
 assert(
   end - first >= 6 &&
+    maxBallGapMs <= 3000 &&
     times.length >= 200 &&
     replayed >= 10 &&
     missed + duplicates + outOfOrder === 0 &&
