@@ -7,7 +7,17 @@ import {
   normalizeLineup,
 } from './selection'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Activity, ArrowLeft, ArrowRight, Check, Play, Plus, Undo2, ExternalLink } from 'lucide-react'
+import {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Play,
+  Plus,
+  Undo2,
+  ExternalLink,
+  Trash2,
+} from 'lucide-react'
 import {
   formats,
   dismissals,
@@ -19,7 +29,7 @@ import {
   type Setup,
   type Team,
 } from '../shared/host'
-import { api, read, save, type Session } from './data'
+import { api, read, save, forgetFixture, type Session } from './data'
 import { matchLink, watch } from './discovery'
 import { Dashboard } from './dashboard'
 import { Modal } from './social'
@@ -142,13 +152,9 @@ function Teams({ session, lib, reload }: Props & { lib: Library; reload: () => v
     </div>
   )
 }
-function Wizard({
-  session,
-  existing,
-  lib,
-  refresh,
-}: Props & { existing?: Fixture; lib: Library; refresh: () => void }) {
+function Wizard({ session, existing, lib }: Props & { existing?: Fixture; lib: Library }) {
   const key = 'draft:' + session.user.id + ':' + (existing?.id || 'new')
+  const pending = useRef<{ body: string; key: string } | null>(read(key + ':request'))
   const [draft, set] = useState<Setup>(() =>
     normalizeLineup(read(key) ?? existing?.setup ?? defaultMatch(lib.teams)),
   )
@@ -195,7 +201,8 @@ function Wizard({
     !draft.title.trim() ||
     !draft.tournament.trim() ||
     !draft.venue.trim() ||
-    !draft.date ||
+    !Number.isFinite(Date.parse(draft.date)) ||
+    draft.venue.trim().length > 100 ||
     !Number.isInteger(draft.size) ||
     !Number.isInteger(draft.overs) ||
     draft.tournament.trim().length > 100 ||
@@ -206,7 +213,7 @@ function Wizard({
     draft.overs > 500
       ? 'Enter the title, tournament, venue, start time, 2–11 players and 1–500 overs.'
       : '',
-    teams.some((t) => !t.name || !t.code)
+    teams.some((t) => !t.name || t.name.length > 48 || !t.code)
       ? 'Enter the name and short code for both teams.'
       : teams.some((t) => !/^[A-Z0-9]{2,5}$/.test(t.code))
         ? 'Use 2–5 letters or numbers for each team code.'
@@ -255,17 +262,32 @@ function Wizard({
       return
     }
     wait(true)
+    fail('')
     try {
+      const payload = {
+        setup: { ...draft, teams },
+        id: existing?.id,
+        expected: existing?.version,
+        publish,
+      }
+      const body = JSON.stringify(payload)
+      if (pending.current?.body !== body) pending.current = { body, key: crypto.randomUUID() }
+      save(key, draft)
+      save(key + ':request', pending.current)
       const result: Fixture = await api(
         base + '/matches',
-        { setup: { ...draft, teams }, id: existing?.id, expected: existing?.version, publish },
+        { ...payload, key: pending.current.key },
         session,
       )
       save(key, null)
-      refresh()
+      save(key + ':request', null)
       location.hash = publish ? '#/admin/score/' + result.id : '#/admin'
     } catch (e: any) {
-      fail(e.message)
+      fail(
+        e.status
+          ? e.message
+          : 'No confirmation received. Retry this save without changing the form to avoid a duplicate.',
+      )
     } finally {
       wait(false)
     }
@@ -492,6 +514,7 @@ function Wizard({
           <p>Publish to the schedule now. Start scoring manually when play begins.</p>
         </>
       )}
+      {busy && <p role="status">Saving match and playing sides…</p>}
       {error && <p role="alert">{error}</p>}
       <div className="actions">
         {step > 0 && (
@@ -513,7 +536,7 @@ function Wizard({
             disabled={busy || issues.some(Boolean)}
             onClick={() => submit(true)}
           >
-            Publish match
+            {busy ? 'Saving…' : 'Publish match'}
           </button>
         )}
       </div>
@@ -637,6 +660,11 @@ function Console({ session, id }: Props & { id: string }) {
     return watch(
       id,
       (msg) => {
+        if (msg.type === 'removed') {
+          forgetFixture(id)
+          location.hash = '#/admin'
+          return
+        }
         if (msg.type === 'ready' || msg.type === 'revision' || msg.type === 'line') void reload()
       },
       link,
@@ -1037,12 +1065,50 @@ export default function Admin({ session, route }: Props & { route: string }) {
     }>(),
     [error, fail] = useState('')
   const [status, filter] = useState('All')
+  const [target, selectTarget] = useState<Fixture | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [notice, announce] = useState('')
+  const requests = useRef(0)
+  async function remove() {
+    if (!target || deleting) return
+    setDeleting(true)
+    fail('')
+    try {
+      await api(
+        base + '/matches/' + target.id + '?expected=' + target.version,
+        undefined,
+        session,
+        'DELETE',
+      )
+      requests.current++
+      forgetFixture(target.id)
+      const draftKey = 'draft:' + session.user.id + ':' + target.id
+      save(draftKey, null)
+      save(draftKey + ':request', null)
+      set((old) => old && { ...old, matches: old.matches.filter((m) => m.id !== target.id) })
+      announce('Deleted ' + (target.setup.title || 'untitled draft') + '.')
+    } catch (e: any) {
+      fail(e.message)
+      void reload()
+    } finally {
+      selectTarget(null)
+      setDeleting(false)
+    }
+  }
   const superuser = session.user.role === 'admin'
-  const reload = () =>
-    api(base, undefined, session)
-      .then(set)
-      .catch((e) => fail(e.message))
+  const reload = async () => {
+    const request = ++requests.current
+    try {
+      const result = await api(base, undefined, session)
+      if (request === requests.current) set(result)
+    } catch (e: any) {
+      if (request === requests.current) fail(e.message)
+    }
+  }
   useEffect(() => {
+    fail('')
+    announce('')
+    selectTarget(null)
     void reload()
   }, [route])
   if (!data)
@@ -1073,13 +1139,7 @@ export default function Admin({ session, route }: Props & { route: string }) {
       {area === 'score' ? (
         <Console key={id} session={session} id={id} />
       ) : area === 'new' && superuser ? (
-        <Wizard
-          key={id || 'create'}
-          session={session}
-          existing={edit}
-          lib={data.library}
-          refresh={reload}
-        />
+        <Wizard key={id || 'create'} session={session} existing={edit} lib={data.library} />
       ) : area === 'teams' && superuser ? (
         <Teams session={session} lib={data.library} reload={reload} />
       ) : area === 'analytics' && superuser ? (
@@ -1099,29 +1159,71 @@ export default function Admin({ session, route }: Props & { route: string }) {
               </button>
             ))}
           </div>
+          {notice && <p role="status">{notice}</p>}
+          {error && <p role="alert">{error}</p>}
+          {target && superuser && (
+            <Modal
+              label="Delete match"
+              close={() => {
+                if (!deleting) selectTarget(null)
+              }}
+            >
+              <div className="deleteMatch">
+                <h2>Delete this match?</h2>
+                <strong>{target.setup.title || 'Untitled draft'}</strong>
+                <p>
+                  {target.setup.venue} · {target.setup.format} · {target.id.slice(0, 8)}
+                </p>
+                <p>
+                  This removes the match from the workspace and public schedule. Fans lose access to its
+                  scores, chat and predictions. The audit history stays in the database.
+                </p>
+                <div className="actions">
+                  <button disabled={deleting} onClick={() => selectTarget(null)}>
+                    Cancel
+                  </button>
+                  <button className="deleteConfirm" disabled={deleting} onClick={remove}>
+                    {deleting ? 'Deleting…' : 'Delete match'}
+                  </button>
+                </div>
+              </div>
+            </Modal>
+          )}
           <div className="fixtures">
             {data.matches
               .filter(
                 (f) => status === 'All' || status.toLowerCase() === (f.draft ? 'draft' : f.board.status),
               )
               .map((f) => (
-                <a
-                  className="panel fixture"
-                  key={f.id}
-                  href={'#/admin/' + (f.draft ? 'new/' : 'score/') + f.id}
-                >
-                  <div className="heading">
-                    <span className={'state ' + (f.draft ? 'draft' : f.board.status)}>
-                      {f.draft ? 'Draft' : f.board.status}
-                    </span>
-                    <Play size={17} />
-                  </div>
-                  <h2>{f.setup.title || 'Untitled draft'}</h2>
-                  <p>
-                    {f.setup.tournament} · {f.setup.format}
-                  </p>
-                  {!f.draft && <b>{listing(f).line}</b>}
-                </a>
+                <article className="panel fixture manageMatch" key={f.id}>
+                  <a href={'#/admin/' + (f.draft ? 'new/' : 'score/') + f.id}>
+                    <div className="heading">
+                      <span className={'state ' + (f.draft ? 'draft' : f.board.status)}>
+                        {f.draft ? 'Draft' : f.board.status}
+                      </span>
+                      <Play size={17} />
+                    </div>
+                    <h2>{f.setup.title || 'Untitled draft'}</h2>
+                    <p>
+                      {f.setup.tournament} · {f.setup.format}
+                    </p>
+                    {!f.draft && <b>{listing(f).line}</b>}
+                  </a>
+                  <footer>
+                    <small>
+                      Updated {new Date(f.updated).toLocaleString()} · {f.id.slice(0, 8)}
+                    </small>
+                    {superuser && (
+                      <button
+                        className="removeMatch"
+                        aria-label={'Delete ' + (f.setup.title || 'untitled draft')}
+                        onClick={() => selectTarget(f)}
+                      >
+                        <Trash2 size={15} /> Delete
+                      </button>
+                    )}
+                  </footer>
+                </article>
               ))}
           </div>
           {!data.matches.length && (

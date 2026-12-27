@@ -105,8 +105,23 @@ try {
     /Bowler/,
   )
   await click('Continue')
+  // Drop the HTTP confirmation after commit. Retry must reach the original fixture.
+  let committed = ''
+  await page.route(
+    '**/api/admin/matches',
+    async (route) => {
+      const response = await route.fetch()
+      committed = (await response.json()).id
+      await route.abort('failed')
+    },
+    { times: 1 },
+  )
+  await click('Publish match')
+  await page.getByRole('alert').filter({ hasText: 'No confirmation' }).waitFor()
   await click('Publish match')
   await click('Start match')
+  assert(page.url().endsWith('/score/' + committed))
+  assert.equal((await a.db.query('select id from fixtures where not sample')).length, 1)
   await page.locator('.runs4:enabled').waitFor()
   const link = await page.locator('.console a').first().getAttribute('href')
   await fan.goto(base + '/' + link)
@@ -131,6 +146,15 @@ try {
   await fan.locator('.latest p', { hasText: 'caught by Josh Inglis' }).waitFor()
   await fan.waitForTimeout(1550)
   await shot(fan, 'catch')
+  await fan.locator('.fanNav').getByRole('button', { name: 'Ask', exact: true }).click()
+  await fan.getByLabel('Ask a question').fill('Who takes most wicket in a match?')
+  await fan.getByLabel('Ask a question').press('Enter')
+  await fan
+    .locator('.answer')
+    .filter({ hasText: /1 wicket in the match/ })
+    .waitFor()
+  await shot(fan, 'typed-question')
+  await fan.locator('.fanNav').getByRole('button', { name: 'Live', exact: true }).click()
   await click('Undo')
   await page.locator('.runs4:enabled').waitFor()
   await click('Wicket')
@@ -189,6 +213,27 @@ try {
   const data = JSON.parse((await import('node:fs')).readFileSync(path!, 'utf8'))
   assert.equal(data.days, 30)
   assert.equal(data.match, 'sample-1')
+  const lobby = await browser.newPage()
+  await lobby.goto(base)
+  await lobby.locator('a[href="' + link + '"]').waitFor()
+  await page.locator('.workspaceNav').getByText('Matches', { exact: true }).click()
+  await page.locator('.manageMatch .state.live').waitFor()
+  await page.locator('.removeMatch').click()
+  await shot(page, 'confirm-delete')
+  await click('Cancel')
+  await page.locator('.removeMatch').click()
+  await click('Delete match')
+  await page.getByText(/Deleted .*\./).waitFor()
+  await fan.getByText('This match is no longer available.', { exact: false }).waitFor()
+  await lobby.locator('a[href="' + link + '"]').waitFor({ state: 'detached', timeout: 5000 })
+  assert.equal(
+    await fan.evaluate((id) => JSON.parse(localStorage.getItem('fixture:' + id) || 'null'), committed),
+    null,
+  )
+  await lobby.close()
+  console.log(
+    'Lost publish response, retry, typed wicket question, cancellation, deletion and removal on two open fan screens passed',
+  )
   assert.deepEqual(errors, [])
   console.log(
     'Dashboard filters, interactive values, mobile width and JSON export passed. Zero API errors.',

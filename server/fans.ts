@@ -1,3 +1,4 @@
+import { canonicalQuestion, scorecardQuestion } from './questions.ts'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -63,7 +64,9 @@ export async function publishRanks(bus: Bus, q: Query, f: Fixture) {
 }
 export async function askFixture(question: string, f: Fixture, choose: Choose) {
   const refusal = 'I can only answer questions supported by this match scorecard.'
-  const q = question
+  const stat = scorecardQuestion(question, f)
+  if (stat) return stat
+  const q = canonicalQuestion(question)
     .toLowerCase()
     .replace(/[’']/g, '')
     .replace(/[?.!,]+$/g, '')
@@ -209,13 +212,11 @@ export function fanRoutes(
     )
     requireRule(await moderate(text, choose, classify), 'Please keep chat respectful.', 422)
     const msg = { id: randomUUID(), text, created: Date.now(), name: user.name }
-    await q('insert into fixture_chat values($1,$2,$3,$4,$5)', [
-      msg.id,
-      f.id,
-      user.id,
-      text,
-      msg.created,
-    ])
+    const inserted = await q(
+      'insert into fixture_chat select $1,id,$3,$4,$5 from fixtures where id=$2 and not draft and deleted_at is null returning id',
+      [msg.id, f.id, user.id, text, msg.created],
+    )
+    requireRule(inserted.length, 'Match not found.', 404)
     await bus.publish({ type: 'chat', matchId: f.id, ...msg })
     return msg
   })

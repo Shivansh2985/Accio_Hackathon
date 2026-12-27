@@ -127,6 +127,7 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
           last = event.seq
         }
         ws.send(text)
+        if (event.type === 'removed' && room !== 'lobby') ws.close(1008, 'Match removed')
       }
       const receive = (event: any, text: string) => {
         if ((event.matchId ?? 'demo') !== room) return
@@ -142,7 +143,7 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
             room === 'lobby'
               ? []
               : await q(
-                  'SELECT id,version,setup,board,updated::float8 updated,sample FROM fixtures WHERE id=$1 AND NOT draft',
+                  'SELECT id,version,setup,board,updated::float8 updated,sample FROM fixtures WHERE id=$1 AND NOT draft AND deleted_at is null',
                   [room],
                 )
           if (room !== 'lobby' && !fixture) {

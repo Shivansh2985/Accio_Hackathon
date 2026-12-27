@@ -249,6 +249,7 @@ export function Prediction({
 }
 export function Ask({ matchId = 'demo' }: { matchId?: string }) {
   const [question, set] = useState(''),
+    [asked, setAsked] = useState(''),
     [error, fail] = useState(''),
     [reply, show] = useState(''),
     [busy, wait] = useState(false),
@@ -272,11 +273,14 @@ export function Ask({ matchId = 'demo' }: { matchId?: string }) {
     if (!q.trim() || busy) return
     fail('')
     wait(true)
-    set(q)
+    setAsked(q.trim())
+    set('')
     show('')
     try {
       show((await api('/api/matches/' + matchId + '/ask', { question: q })).answer)
     } catch (e: any) {
+      set((value) => value || q)
+      setAsked('')
       fail(e.message)
     } finally {
       wait(false)
@@ -288,15 +292,21 @@ export function Ask({ matchId = 'demo' }: { matchId?: string }) {
         <Sparkles />
         Ask the match <small>AI</small>
       </h2>
-      <p>Get answers from live match stats.</p>
+      <p>Ask about a player, an innings or the whole match.</p>
       <div className="prompts">
-        {['Who’s the top scorer?', 'Current run rate?', 'How many sixes?'].map((q) => (
+        {[
+          'Who’s the top scorer?',
+          'Current run rate?',
+          'How many sixes?',
+          'Who has the most wickets?',
+        ].map((q) => (
           <button key={q} disabled={busy} onClick={() => ask(q)}>
             {q}
           </button>
         ))}
       </div>
       <div role="status">
+        {asked && <p className="askedQuestion">{asked}</p>}
         {(busy || reply) && <p className="answer">{busy ? 'Checking the scorecard…' : reply}</p>}
       </div>
       <form

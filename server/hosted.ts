@@ -46,6 +46,9 @@ const migration = [
   'create table if not exists demo_ai_budget(day text primary key,used int not null)',
   'CREATE TABLE IF NOT EXISTS visits(id uuid,visitor uuid,match_id text,device text,source text,region text,started bigint,touched bigint,views int,disconnections int,installed boolean,delay int,primary key(id,match_id))',
   ...fanSchema,
+  'alter table fixtures add column if not exists deleted_at bigint',
+  "create index if not exists fixture_save_request on scoring_events(actor, request_id) where action in ('draft','publish')",
+  "insert into migrations(name) values('005_match_management') on conflict do nothing",
   'CREATE INDEX IF NOT EXISTS memberships_user ON match_members(user_id,match_id)',
   'CREATE INDEX IF NOT EXISTS fixture_date ON fixtures(updated DESC) WHERE NOT draft',
   'CREATE INDEX IF NOT EXISTS scored_at ON scoring_events(at)',
@@ -162,7 +165,7 @@ async function migrate(db: DB) {
 }
 export async function fixture(q: Query, id: string, lock = false): Promise<Fixture> {
   const [v] = await q(
-    'select id,setup,board,version,updated::float8 updated,sample,draft from fixtures where id=$1' +
+    'select id,setup,board,version,updated::float8 updated,sample,draft from fixtures where id=$1 and deleted_at is null' +
       (lock ? ' for update' : ''),
     [id],
   )
@@ -181,18 +184,24 @@ async function storeTeam(q: Query, t: Setup['teams'][number], replace = true) {
     [randomUUID(), t.name, t.code, replace],
   )
   if (replace) await q('update players set active=false where team_id=$1', [id])
-  const ids: string[] = []
-  for (const [i, name] of t.players.entries()) {
-    const [p] = await q(
-      `insert into players(id,team_id,name,position,role) values($1,$2,$3,$4,$5) on conflict(team_id,name) do update set
-      position=case when $6 then excluded.position else players.position end,
-      active=players.active or $6,
-      role=case when $6 then coalesce(excluded.role,players.role) else coalesce(players.role,excluded.role) end returning id`,
-      [randomUUID(), id, name, i, t.roles?.[name] ?? null, replace],
-    )
-    ids.push(p.id)
-  }
-  return ids
+  // One database round trip for the entire roster. RETURNING order is unspecified.
+  const roster = t.players.map((name, position) => ({
+    id: randomUUID(),
+    name,
+    position,
+    role: t.roles?.[name] ?? null,
+  }))
+  const rows = await q(
+    `insert into players(id,team_id,name,position,role)
+      select p.id,$1,p.name,p.position,p.role from jsonb_to_recordset($2::jsonb) as p(id uuid,name text,position integer,role text)
+      on conflict(team_id,name) do update set
+      position=case when $3 then excluded.position else players.position end,
+      active=players.active or $3,
+      role=case when $3 then coalesce(excluded.role,players.role) else coalesce(players.role,excluded.role) end returning id,name`,
+    [id, JSON.stringify(roster), replace],
+  )
+  const ids = new Map<string, string>(rows.map((p) => [p.name, p.id]))
+  return t.players.map((n) => ids.get(n)!)
 }
 function reduceLog(rows: any[]) {
   const entries: Entry[] = []
@@ -262,7 +271,8 @@ export async function hosting(
   fanRoutes(app, db, bus, auth, writer.choose, classify)
   const q = db.query
   const health = metrics(app, db, bus, auth)
-  const lobby = (f: Fixture) => bus.publish({ type: 'listing', matchId: 'lobby', item: listing(f) })
+  const lobby = async (f: Fixture) =>
+    bus.publish({ type: 'listing', matchId: 'lobby', item: listing(f) })
   async function announce(f: Fixture, action: string) {
     const publicMatch = {
       id: f.id,
@@ -294,7 +304,7 @@ export async function hosting(
       demoListing(demo.state),
       ...(
         await q(
-          "select id,setup,board - 'deliveries' as board,sample,version from fixtures where not draft order by id",
+          "select id,setup,board - 'deliveries' as board,sample,version from fixtures where not draft and deleted_at is null order by id",
         )
       ).map(listing),
     ]
@@ -310,7 +320,7 @@ export async function hosting(
     if (f.sample) return []
     return q(
       `select id,setup->>'date' as date,board->>'result' as result from fixtures
-      where not draft and not sample and id<>$1 and board->>'status'='completed'
+      where not draft and deleted_at is null and not sample and id<>$1 and board->>'status'='completed'
       and setup->'teams'->0->>'name' in ($2,$3) and setup->'teams'->1->>'name' in ($2,$3)
       order by updated desc limit 10`,
       [f.id, ...f.setup.teams.map((t) => t.name)],
@@ -344,7 +354,7 @@ export async function hosting(
     const u = await auth(req),
       root = u.role === 'admin'
     const matches = await q(
-      "select id,setup,board,version,draft,sample,updated::float8 updated from fixtures where not sample and ($1 or id in (select match_id from match_members where user_id=$2 and role!='viewer')) order by updated desc",
+      "select id,setup,board,version,draft,sample,updated::float8 updated from fixtures where deleted_at is null and not sample and ($1 or id in (select match_id from match_members where user_id=$2 and role!='viewer')) order by updated desc",
       [root, u.id],
     )
     const teams = root
@@ -386,12 +396,34 @@ export async function hosting(
         id: z.string().uuid().optional(),
         expected: z.number().int().positive().optional(),
         publish: z.boolean(),
+        key: z.string().uuid().optional(),
       })
       .parse(req.body)
     const id = input.id || randomUUID(),
       c = input.setup
     if (input.publish) validate(c)
     const f = await db.transaction(async (tx) => {
+      const action = input.publish ? 'publish' : 'draft'
+      // Serialize retries before assigning a server-generated fixture ID.
+      if (input.key) {
+        if (db.postgres) await tx('select pg_advisory_xact_lock(hashtext($1))', [u.id + ':' + input.key])
+        const [saved] = await tx(
+          "select match_id,action,payload,version from scoring_events where actor=$1 and request_id=$2 and action in ('draft','publish')",
+          [u.id, input.key],
+        )
+        if (saved) {
+          requireRule(
+            saved.action === action &&
+              isDeepStrictEqual(saved.payload.setup, c) &&
+              (input.id
+                ? saved.match_id === id && saved.version === Number(input.expected) + 1
+                : saved.version === 1),
+            'Request already used for another save.',
+            409,
+          )
+          return fixture(tx, saved.match_id)
+        }
+      }
       let version = 1
       if (input.id) {
         const old = await fixture(tx, id, true)
@@ -411,7 +443,7 @@ export async function hosting(
           )
         )[0].id
       await tx(
-        'insert into fixtures values($1,$2,$3,$4,$5,$6,false,$7,$8) on conflict(id) do update set setup=excluded.setup,board=excluded.board,updated=excluded.updated,draft=excluded.draft,version=excluded.version,tournament_id=excluded.tournament_id',
+        'insert into fixtures(id,setup,board,version,updated,draft,sample,owner_id,tournament_id) values($1,$2,$3,$4,$5,$6,false,$7,$8) on conflict(id) do update set setup=excluded.setup,board=excluded.board,updated=excluded.updated,draft=excluded.draft,version=excluded.version,tournament_id=excluded.tournament_id',
         [
           id,
           JSON.stringify(c),
@@ -423,25 +455,66 @@ export async function hosting(
           cup,
         ],
       )
-      if (input.publish)
+      if (input.publish) {
+        const lineup = []
         for (const [side, t] of c.teams.entries()) {
           const players = await storeTeam(tx, t, false)
-          for (const [i, key] of players.slice(0, c.size).entries())
-            await tx('insert into playing_elevens values($1,$2,$3,$4)', [id, key, side, i])
+          for (const [position, player] of players.slice(0, c.size).entries())
+            lineup.push({ side, position, player })
         }
+        await tx(
+          `insert into playing_elevens(match_id,player_id,side,position)
+          select $1,player,side,position from jsonb_to_recordset($2::jsonb) as xi(player uuid,side int,position int)`,
+          [id, JSON.stringify(lineup)],
+        )
+      }
       await tx('insert into scoring_events values($1,$2,$3,$4,$5,$6,$7)', [
         id,
         version,
         u.id,
-        input.publish ? 'publish' : 'draft',
+        action,
         JSON.stringify({ setup: c }),
         Date.now(),
-        randomUUID(),
+        input.key ?? randomUUID(),
       ])
       return fixture(tx, id)
     })
-    if (!f.draft) await lobby(f)
+    if (!f.draft) await lobby(f).catch(() => console.warn('Published match awaiting schedule refresh'))
     return f
+  })
+  app.delete('/api/admin/matches/:id', async (req) => {
+    const user = await auth(req)
+    superOnly(user)
+    const id = param(req)
+    requireRule(id !== 'demo' && !id.startsWith('sample-'), 'Demo matches are protected.', 403)
+    const { expected } = z.object({ expected: z.coerce.number().int().positive() }).parse(req.query)
+    const deleted = await db.transaction(async (tx) => {
+      const f = await fixture(tx, id, true)
+      requireRule(!f.sample, 'Demo matches are protected.', 403)
+      requireRule(f.version === expected, 'Match changed. Review the latest score before deleting.', 409)
+      const now = Date.now()
+      // Keep history for recovery. Mark private as well for compatibility during rolling deploys.
+      await tx('update fixtures set deleted_at=$1,updated=$1,draft=true,version=version+1 where id=$2', [
+        now,
+        id,
+      ])
+      await tx("insert into scoring_events values($1,$2,$3,'delete',$4,$5,$6)", [
+        id,
+        f.version + 1,
+        user.id,
+        JSON.stringify({ wasDraft: f.draft }),
+        now,
+        randomUUID(),
+      ])
+      return f
+    })
+    if (!deleted.draft) {
+      const event = { type: 'removed', id, version: deleted.version + 1 }
+      await Promise.all([id, 'lobby'].map((matchId) => bus.publish({ ...event, matchId }))).catch(() =>
+        console.warn('Removed match awaiting refresh'),
+      )
+    }
+    return { id, deleted: true }
   })
   app.get('/api/admin/matches/:id', async (req) => {
     const id = param(req),

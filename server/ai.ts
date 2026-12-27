@@ -1,3 +1,4 @@
+import { canonicalQuestion, scorecardQuestion } from './questions.ts'
 import { fork } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import {
@@ -164,13 +165,20 @@ const vocabulary = new Set(
   ),
 )
 export async function answer(question: string, s: State, choose: Choose, last?: Ball) {
-  const q = question
+  const stat = scorecardQuestion(question, s)
+  if (stat) return stat
+  const q = canonicalQuestion(question)
     .trim()
     .toLowerCase()
     .replace(/[?!.]+$/, '')
     .replace(/['’]s\b/g, '')
     .replace(/-/g, ' ')
     .replace(/\s+/g, ' ')
+  if (q === 'who is bowling') {
+    const card = s.cards.at(-1)!
+    if (card.ended) return 'The innings has ended.'
+    return card.bowlers[Math.floor(card.legalBalls / 6) % 5].name + ' is bowling.'
+  }
   if (/^who took (?:the )?(?:last )?catch$/.test(q))
     return last?.wicket === 'caught' && last.fielder
       ? last.fielder + ' caught ' + last.striker + ' off ' + last.bowler + '.'

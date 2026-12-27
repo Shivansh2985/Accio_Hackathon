@@ -215,7 +215,7 @@ export async function build(cfg: Config) {
     matches: [
       match(await snapshot(q)),
       ...(await q(
-        "SELECT id,setup->>'title' title,setup->>'format' format,board->>'status' status,sample FROM fixtures WHERE NOT draft ORDER BY id",
+        "SELECT id,setup->>'title' title,setup->>'format' format,board->>'status' status,sample FROM fixtures WHERE NOT draft AND deleted_at is null ORDER BY id",
       )),
     ],
   }))

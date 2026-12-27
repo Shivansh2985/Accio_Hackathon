@@ -133,6 +133,19 @@ test(
       await event({ kind: 'ball', out: 'caught', fielder: 'Josh Inglis' })
       assert.match((await call(path + 'ask', { question: 'Who took the catch?' })).answer, /Josh Inglis/)
       assert.match(f.board.deliveries.at(-1).text, /Adam Zampa.*Abhishek Sharma.*Josh Inglis/)
+      for (const question of [
+        'Who takes most wicket in a match?',
+        'Who took the most wickets?',
+        'Sabse jyada wicket kisne liye?',
+        'How many wickets did Zampa take?',
+      ])
+        assert.match((await call(path + 'ask', { question })).answer, /Adam Zampa.*1 wicket/)
+      assert.match(
+        (await call(path + 'ask', { question: 'How many runs did Abhishek Sharma score?' })).answer,
+        /Abhishek Sharma.*6 runs/,
+      )
+      await event(undefined, 'undo', 1)
+      assert.match((await call(path + 'ask', { question: 'Most wickets?' })).answer, /No bowler/)
       ws.close()
     } finally {
       await a.close()

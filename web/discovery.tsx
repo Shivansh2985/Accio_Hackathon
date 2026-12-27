@@ -54,6 +54,12 @@ export function watch(room: string, notify: (msg: any) => void, connected: (onli
       arm(16000)
       const msg = JSON.parse(e.data)
       if (msg.type === 'heartbeat') return
+      if (msg.type === 'removed' && room !== 'lobby') {
+        notify(msg)
+        closed = true
+        offline()
+        return
+      }
       if (msg.type === 'ball') cursor = msg.seq
       if (msg.fixture?.board) cursor = msg.fixture.board.deliveries.at(-1)?.id ?? 0
       if (msg.type === 'ready') {
@@ -63,9 +69,15 @@ export function watch(room: string, notify: (msg: any) => void, connected: (onli
       }
       notify(msg)
     }
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (ws !== socket || closed) return
       clearTimeout(monitor)
+      if (event.code === 1008 && room !== 'lobby') {
+        connected(false)
+        notify({ type: 'removed', id: room })
+        closed = true
+        return
+      }
       window.dispatchEvent(new Event('socket-lost'))
       connected(false)
       timer = window.setTimeout(open, delay + Math.random() * 300)
@@ -113,14 +125,17 @@ export function Home() {
     let live = false,
       request = 0
     const seen = new Map<string, Listing>()
+    const removed = new Set<string>()
     const refresh = async () => {
       if (!navigator.onLine) return
       const id = ++request
       try {
         const rows: Listing[] = await api('/api/schedule')
         if (!active || request !== id) return
+        if (!live) seen.clear()
         for (const row of rows)
-          if ((seen.get(row.id)?.version ?? -1) <= row.version) seen.set(row.id, row)
+          if (!removed.has(row.id) && (seen.get(row.id)?.version ?? -1) <= row.version)
+            seen.set(row.id, row)
         set([...seen.values()].sort((a, b) => a.id.localeCompare(b.id)))
         fail(false)
       } catch {
@@ -135,7 +150,14 @@ export function Home() {
           seen.clear()
           void refresh()
         }
+        if (e.type === 'removed') {
+          removed.add(e.id)
+          seen.delete(e.id)
+          save('fixture:' + e.id, null)
+          set((old) => old.filter((m) => m.id !== e.id))
+        }
         if (e.type === 'listing') {
+          if (removed.has(e.item.id)) return
           const item: Listing = e.item
           if ((seen.get(item.id)?.version ?? -1) > item.version) return
           seen.set(item.id, item)
@@ -164,7 +186,7 @@ export function Home() {
     }
   }, [])
   useEffect(() => {
-    if (list.length) save('schedule', list)
+    save('schedule', list)
   }, [list])
   const filtered = list.filter(
     (x) =>

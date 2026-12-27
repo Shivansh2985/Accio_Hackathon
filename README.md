@@ -43,6 +43,18 @@ The compact cloud profile advances one extra room per tick in rotation, roughly 
 4. Use **Edit** or **Undo** to correct play. The server replays affected operations, checks subsequent events, recalculates settled predictions and broadcasts the corrected board. [Scoring guide and limitations](docs/SCORING_ENGINE.md)
 5. In [Analytics](https://kricbuzz-sport.hostless.app/#/admin/analytics), filter by match and date. Inspect traffic, devices, engagement, delivery delay and commentary provider outcomes. The export is for authorized admins. Visit metrics are estimates and can be disabled by visitors.
 
+### Manage a fixture
+
+Publish batches both rosters and the two playing sides in a transaction. If the connection drops before confirmation, retry the unchanged form. The same request key returns the original match. Editing the form creates a new request.
+
+A global admin can open **Scoring workspace → Matches → Delete** on a created match or draft. Check the short match ID, especially for repeated titles. Choose **Cancel** to keep it or **Delete match** to confirm. If play changed before confirmation, the app asks you to review the new revision. Deletion hides the fixture, score, chat and predictions from the app. The database retains the records for audit. Existing demo matches are protected.
+
+### Ask in your own words
+
+Try “Who takes most wicket in a match?”, “Sabse zyada wicket kisne liye?”, “Most wickets in the first innings?” or “How many runs did Kohli score?” The [shared query handler](server/questions.ts) uses the current game across both sides for wicket leaders. It reports ties, distinguishes wickets lost from bowler credits and accepts team codes or innings filters. Previous simulator loops are excluded. Use a full name if a surname is ambiguous. English and selected Romanized Hindi phrases are supported.
+
+[Typed question example](docs/screenshots/management/typed-question.png) · [Delete confirmation](docs/screenshots/management/confirm-delete.png)
+
 ## Run locally
 
 Use Node.js 24 and npm. From a fresh checkout run the following commands. Keep an existing private `.env` intact.
@@ -235,7 +247,11 @@ The app ignores `CLOUD_*` and `HOSTLESS_*` in the local file. [The bootstrap che
 | `node test/release.mjs https://kricbuzz-sport.hostless.app` | From a checkout matching the release, compare the source fingerprint, check health and confirm advancing scores. |
 | `npm run loadtest -- https://kricbuzz-sport.hostless.app` | 50 connections, ten reconnects, timing relative to the server clock, misses, duplicates, gaps and ordering. Run only against an authorized environment. |
 
-### Release evidence
+### Match management verification
+
+The [management tests](test/manage.test.ts) cover duplicate requests, concurrent publication, stale versions, authorization, deletion, tie handling and unsupported questions. The [browser test](test/upgrade.ts) drops the first publish response after commit, retries the form, types a wicket question and verifies that a confirmed deletion updates both a fan and the lobby. These checks use isolated accounts and matches.
+
+### Earlier release evidence
 
 [Build and cloud image checks](https://github.com/Shivansh2985/Accio_Hackathon/actions/runs/52083742236) · [Public WebSocket check](https://github.com/Shivansh2985/Accio_Hackathon/actions/runs/52084179875) · [Release source](https://github.com/Shivansh2985/Accio_Hackathon/commit/ebbe2f87a7b002b9231e453d5e0c6e92a92396ab)
 

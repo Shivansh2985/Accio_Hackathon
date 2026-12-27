@@ -5,20 +5,25 @@ import type { Ball, State, Leader, Chat, Fan } from '../shared/game'
 export type Session = { user: Fan; token: string }
 export type Centre = { state: State; balls: Ball[]; chats: Chat[]; leaders: Leader[]; key?: string }
 export const root = '/api/matches/demo'
-export async function api(path: string, body?: object, session?: Session | null) {
+export async function api(
+  path: string,
+  body?: object,
+  session?: Session | null,
+  method = body ? 'POST' : 'GET',
+) {
   const res = await fetch(path.startsWith('/api') ? path : root + path, {
-    method: body ? 'POST' : 'GET',
+    method,
     headers: {
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(session ? { Authorization: 'Bearer ' + session.token } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(path === '/api/admin/matches' ? 25000 : 8000),
   })
   const data = await res.json()
   if (!res.ok) {
     if (res.status === 401 && session) window.dispatchEvent(new Event('expired'))
-    throw Error(data.error.message)
+    throw Object.assign(Error(data.error?.message || 'Request failed.'), { status: res.status })
   }
   return data
 }
@@ -35,6 +40,15 @@ export function save(key: string, x: unknown) {
   } catch {
     /* Private browsing can disable persistence. */
   }
+}
+export function forgetFixture(id: string) {
+  save('fixture:' + id, null)
+  const rows = read('schedule')
+  if (Array.isArray(rows))
+    save(
+      'schedule',
+      rows.filter((m) => m.id !== id),
+    )
 }
 export function useLive() {
   const [data, set] = useState<Centre | null>(() => {

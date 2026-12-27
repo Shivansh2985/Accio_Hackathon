@@ -17,7 +17,8 @@ Use JSON and an Authorization header containing `Bearer <token>` for protected r
 | GET /api/admin | Signed-in user's permitted matches. Global admin also sees the library and health |
 | POST /api/admin/teams | Global admin sends name, uppercase code and ordered players array |
 | POST /api/admin/tournaments | Global admin sends name |
-| POST /api/admin/matches | Global admin sends setup and publish boolean. Include id and expected for an existing draft |
+| POST /api/admin/matches | Global admin sends setup and publish boolean. Include id and expected for an existing draft. Supply a UUID `key` and reuse it on identical retries |
+| DELETE /api/admin/matches/:id?expected=3 | Global admin only. Use the latest fixture version. Returns `{id,deleted:true}`. A stale version returns 409, protected demos return 403 and removed matches return 404 |
 | GET /api/admin/matches/:id | Authorized staff receive board, role, active entries and audit |
 | POST /api/admin/matches/:id/members | Authorized grantor sends email and role of manager, scorer or viewer |
 | POST /api/admin/matches/:id/events | Authorized staff send expected, key, action, cmd and optional target |
@@ -44,3 +45,5 @@ An edit target is the original record ID. An undo target counts active operation
 ## Socket protocol
 
 Connect to `/ws?matchId=demo&since=123` for ordered ball messages followed by a snapshot and live events. Demo scores use seq. Chat, leaderboard, commentary and summary have separate types. MatchId lobby receives ready and listing messages. A hosted ID receives ready with a full fixture, then revision and optional line messages. Use version to ignore duplicates and refetch on gaps. Consumers must replace the full board on a correction. Hosted revisions include non-ball operations. For a hosted ID, pass `since` to replay missed `ball` messages before `ready`. Their increasing seq equals the original delivery event ID, with gaps for other commands. New deliveries have a ball followed by a revision. Apply the revision once to update the board. Use ready and full correction snapshots to remove undone entries. Chat and leaderboard events carry the match ID.
+
+A published deletion emits a `removed` message with `id` and `version` to the match and lobby. Clear the cached fixture and schedule card. The match socket closes with 1008. Draft removal stays private. The operation is a soft delete and preserves historical records.

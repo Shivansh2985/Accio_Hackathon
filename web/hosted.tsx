@@ -17,7 +17,7 @@ import {
 } from '../shared/host'
 import { overs, rate } from '../shared/game'
 import { emblem, watch } from './discovery'
-import { api, read, save } from './data'
+import { api, read, save, forgetFixture } from './data'
 import { DeliveryTiming, useConditions } from './network'
 import { Insights } from './insights'
 function Innings({ p, c }: { p: Period; c: Setup }) {
@@ -272,8 +272,18 @@ export default function Hosted({
     let active = true,
       latest: Fixture | null = read(key)
     const clock = new DeliveryTiming()
+    let removed = false
+    function unavailable() {
+      if (!active || removed) return
+      removed = true
+      latest = null
+      forgetFixture(id)
+      set(null)
+      link(false)
+      fail('This match is no longer available.')
+    }
     function replace(f: Fixture) {
-      if (!active || !f || (latest && latest.version > f.version)) return
+      if (removed || !active || !f || (latest && latest.version > f.version)) return
       latest = f
       set(f)
       fail('')
@@ -282,8 +292,9 @@ export default function Hosted({
       try {
         const f = await api('/api/matches/' + encodeURIComponent(id))
         if (!latest || f.version > latest.version) replace(f)
-      } catch {
-        if (active) fail('Unable to retrieve this match.')
+      } catch (e: any) {
+        if (e.status === 404) unavailable()
+        else if (active && !removed) fail('Unable to retrieve this match.')
       }
     }
     if (!latest) void refresh()
@@ -291,6 +302,8 @@ export default function Hosted({
     const stop = watch(
       id,
       (msg) => {
+        if (msg.type === 'removed') return unavailable()
+        if (removed) return
         if (msg.type === 'chat') {
           chat((old) => mergeChats(old, [msg]))
           return
@@ -360,7 +373,7 @@ export default function Hosted({
       },
     )
     const poll = setInterval(() => {
-      if (!connected && navigator.onLine && !document.hidden) void refresh()
+      if (!removed && !connected && navigator.onLine && !document.hidden) void refresh()
     }, 2500)
     return () => {
       clearInterval(poll)
@@ -399,6 +412,11 @@ export default function Hosted({
   if (!fixture)
     return (
       <main className="empty" role="status">
+        {issue && (
+          <p>
+            <a href="#/">Back to matches</a>
+          </p>
+        )}
         {issue || (!navigator.onLine ? 'Offline · this match has not been cached.' : 'Loading match…')}
       </main>
     )
