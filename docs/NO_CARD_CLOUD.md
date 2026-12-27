@@ -1,6 +1,6 @@
 # Krikbuzz Live · $0 deployment approval plan
 
-**Awaiting your approval.** Preparing the configuration does not publish code, create an app or contact your database. The proposed release uses a fresh cloud database and the existing GitHub repository [Shivansh2985/Accio_Hackathon](https://github.com/Shivansh2985/Accio_Hackathon). Local users, match history and test data stay on this computer.
+**First deployment completed on 27 December 2026.** [Website](https://kricbuzz-sport.hostless.app/) · [Admin analytics](https://kricbuzz-sport.hostless.app/#/admin/analytics). The instructions below describe the original plan for a fresh installation. The existing deployment uses a single Free instance connected to the release branch. Keep the original production credentials for upgrades. Preparing the configuration does not publish code, create an app or contact your database. The proposed release uses a fresh cloud database and the existing GitHub repository [Shivansh2985/Accio_Hackathon](https://github.com/Shivansh2985/Accio_Hackathon). Local users, match history and test data stay on this computer.
 
 ## What you need to provide
 
@@ -39,9 +39,9 @@ node test/deploy-check.mjs
 
 The [checker](../test/deploy-check.mjs) validates format and certificate dates. Only a real TLS connection can verify the certificate belongs to the service. The release maps the URI and CA to `DATABASE_URL` and `PG_CA_BASE64`, removes the `CLOUD_` prefix from the application credentials and sends only the listed runtime settings. The temporary Hostless token stays local. Do not upload the entire file, run `source .env` or paste the output of Docker's expanded configuration.
 
-## Exactly what approval authorizes
+## First release procedure
 
-Reply **Approved for $0 deployment** once the private fields are ready. Filling the file alone gives no approval.
+Use these steps only with deployment approval. The first deployment was authorized. The public site now follows the tested release branch.
 
 1. Run local checks and scan the proposed Git files for credentials. Confirm the active repository, access, selected Free services and available capacity. Verify the dedicated database over TLS. Stop if it contains unrelated data, access is ambiguous or any payment step is required.
 2. Commit and push the reviewed deployment preparation to `main`. Keep `AUTO_RELEASE` disabled. Wait for [GitHub Actions](../.github/workflows/checks.yml) to pass for that exact commit, including the cluster, browser, Docker and 50-client checks. On the first release, fast-forward or create `release` from the tested commit using the existing Git login. No force push.

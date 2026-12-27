@@ -1,0 +1,43 @@
+name: Check live Krikbuzz release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/live-check.yml]
+permissions:
+  contents: read
+concurrency:
+  group: krikbuzz-public-verification
+  cancel-in-progress: false
+jobs:
+  public:
+    if: github.repository == 'Shivansh2985/Accio_Hackathon' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    env:
+      LIVE_URL: https://kricbuzz-sport.hostless.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: release
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Check deployed version, health and live score
+        run: node test/release.mjs "$LIVE_URL"
+      - name: Test 50 public WebSockets and ten reconnects
+        run: npm run loadtest -- "$LIVE_URL" | tee "$RUNNER_TEMP/live-results.txt"
+        shell: bash
+      - name: Publish timing results
+        if: always()
+        run: |
+          if test -s "$RUNNER_TEMP/live-results.txt"; then
+            echo '### Public WebSocket measurements' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Include these results alongside tests from the actual fan network.' >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/live-results.txt" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi

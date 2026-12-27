@@ -4,6 +4,12 @@ A mobile-first cricket match centre and scoring PWA. The same Node process serve
 
 [Phase verification and screenshots](docs/reports/README.md) · [Architecture](ARCHITECTURE.md) · [Submission checklist and test results](docs/reports/SUBMISSION_READINESS.md) · [Roadmap](docs/IMPLEMENTATION_ROADMAP.md) · [Database](docs/DATABASE_SCHEMA.md) · [API](docs/API_DOCUMENTATION.md) · [Scoring](docs/SCORING_ENGINE.md) · [AI](docs/AI_COMMENTARY.md) · [Security](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT_GUIDE.md)
 
+## Live release
+
+[Fan website](https://kricbuzz-sport.hostless.app/) · [Live demo](https://kricbuzz-sport.hostless.app/#/match/demo) · [Admin analytics](https://kricbuzz-sport.hostless.app/#/admin/analytics) · [Public smoke test](https://github.com/Shivansh2985/Accio_Hackathon/actions/workflows/live-check.yml)
+
+The public deployment uses the compact model. Admin analytics requires an authorized account. The public smoke test runs the existing 50-socket check against the exact deployed release from a GitHub runner. It can be launched manually. Latency is network-dependent and the strict one-second ceiling has failed in some internet runs.
+
 ## Release guide
 
 [Deployment approval plan, four private inputs and CI/CD](docs/NO_CARD_CLOUD.md) · [Score sync, AI and release evidence](docs/reports/LIVE_RELIABILITY.md)
@@ -142,7 +148,7 @@ See [verification results](docs/reports/README.md) for the latest local measurem
 
 Use a long-running WebSocket-capable Node host. Build with the commands above, keep model files available at runtime, and persist `.data` for single-node use. For two instances, give both the same external PostgreSQL database, dedicated Redis, JWT secret, VAPID keys and simulation interval. Use distinct ports behind a TLS proxy forwarding WebSocket upgrades with idle timeouts above the heartbeat. The row lock and last-tick condition allow only one instance to bowl per interval. A surviving instance automatically takes the next tick. Configure trusted proxy IP handling before exposing IP-based auth and ask limits through a shared reverse proxy.
 
-Public hosting, WAN latency, long-duration load and 100,000 concurrent fans have not been tested. Use HTTPS for Web Push, service workers and microphone access outside localhost. Re-run the load test against the actual hosted URL. No external deployment is required for the local demo.
+Public hosting and internet fan-out have been exercised. Long-duration load and 100,000 concurrent fans remain untested. Use HTTPS for Web Push, service workers and microphone access outside localhost. Re-run the load test against the actual hosted URL. No external deployment is required for the local demo.
 
 See [asset provenance](docs/assets.md) for the stadium artwork.
 
