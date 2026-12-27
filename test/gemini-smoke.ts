@@ -1,4 +1,4 @@
-import 'dotenv/config'
+import '../server/runtime-env.ts'
 import { gemini } from '../server/writer.ts'
 const key = process.env.GEMINI_API_KEY
 if (!key) throw Error('Set GEMINI_API_KEY in the private .env first.')

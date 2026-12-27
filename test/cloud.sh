@@ -23,7 +23,7 @@ for i in {1..30}; do
   sleep 1
 done
 start(){
-docker run --rm -d --init --name "$name" --network "$net" -p 127.0.0.1::3000 --cpus=0.3 --memory=512m --memory-swap=512m -e DATABASE_URL -e ADMIN_EMAIL -e ADMIN_PASSWORD -e JWT_SECRET "$image" >/dev/null
+docker run --rm -d --init --read-only --tmpfs /tmp:rw,size=32m --name "$name" --network "$net" -p 127.0.0.1::3000 --cpus=0.3 --memory=512m --memory-swap=512m -e DATABASE_URL -e ADMIN_EMAIL -e ADMIN_PASSWORD -e JWT_SECRET "$image" >/dev/null
 export BASE="http://$(docker port "$name" 3000/tcp)"
 for i in {1..60}; do
  if ! docker inspect "$name" >/dev/null 2>&1; then echo "Container exited"; return 1; fi

@@ -6,3 +6,7 @@ web/dist/
 *.gguf
 .DS_Store
 coverage/
+
+# Private deployment certificates and credentials
+*.pem
+*.key

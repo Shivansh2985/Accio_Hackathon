@@ -18,7 +18,7 @@ Setup downloads verified local weights and builds the frontend. For lightweight 
 
 ## Container option
 
-Dockerfile builds the app, prunes development packages and runs an unprivileged Node process. Compose binds to loopback and uses a named data volume separate from the native installation. The private .env is injected at runtime. Model weights are not copied into the image.
+Dockerfile builds the app, prunes development packages and runs an unprivileged Node process. Compose binds to loopback and uses a named data volume separate from the native installation. Compose passes only the listed runtime settings from the private .env. Model weights are not copied into the image.
 
 ```sh
 docker compose config --quiet

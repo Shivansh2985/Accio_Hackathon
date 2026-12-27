@@ -1,4 +1,4 @@
-import 'dotenv/config'
+import '../server/runtime-env.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { build } from '../server/app.ts'

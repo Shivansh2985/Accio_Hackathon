@@ -6,7 +6,9 @@ A mobile-first cricket match centre and scoring PWA. The same Node process serve
 
 ## Release guide
 
-[Card-free cloud setup and CI/CD](docs/NO_CARD_CLOUD.md) · [Score sync, AI and release evidence](docs/reports/LIVE_RELIABILITY.md)
+[Deployment approval plan, four private inputs and CI/CD](docs/NO_CARD_CLOUD.md) · [Score sync, AI and release evidence](docs/reports/LIVE_RELIABILITY.md)
+
+Fill the first four fields in the private .env and run `node test/deploy-check.mjs` for an offline check. Keep the hosting token out of the runtime environment.
 
 The regular local profile includes all simulators. The smaller [cloud profile](Dockerfile.cloud) runs the required always-live demo and user fixtures with external PostgreSQL, one app instance, a smaller model and compressed history. The checked-in workflow verifies main. Promotion requires manual selection or enabling AUTO_RELEASE. The hosting dashboard must be connected first.
 

@@ -2,10 +2,26 @@ services:
   krikbuzz:
     build: .
     init: true
-    env_file:
-      - path: .env
-        required: false
+    # Only runtime values enter the container. Deployment credentials stay on the host.
     environment:
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      SIM_INTERVAL_MS: "${SIM_INTERVAL_MS:-}"
+      MODEL_PATH: "${MODEL_PATH:-}"
+      AI_DISABLED: "${AI_DISABLED:-}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-}"
+      GEMINI_DEMO: "${GEMINI_DEMO:-}"
+      GEMINI_DEMO_LIMIT: "${GEMINI_DEMO_LIMIT:-}"
+      GEMINI_DIAGNOSTICS: "${GEMINI_DIAGNOSTICS:-}"
+      LOG_REQUESTS: "${LOG_REQUESTS:-}"
+      DATABASE_URL: "${DATABASE_URL:-}"
+      PG_CA_BASE64: "${PG_CA_BASE64:-}"
+      JWT_SECRET: "${JWT_SECRET:-}"
+      REDIS_URL: "${REDIS_URL:-}"
+      VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
+      VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-}"
       HOST: 0.0.0.0
       PORT: "3000"
     ports:

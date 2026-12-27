@@ -12,3 +12,6 @@ web/dist/
 **/*.log
 **/.data/
 !Dockerfile.cloud
+
+**/*.pem
+**/*.key
