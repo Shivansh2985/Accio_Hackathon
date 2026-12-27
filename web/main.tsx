@@ -1,10 +1,11 @@
 import { useVisits } from './usage'
 import { useState, useEffect, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Trophy, Radio, UserRound, LogOut, Sun, Moon, Settings, Download } from 'lucide-react'
+import { Radio, UserRound, LogOut, Sun, Moon, Settings, Download } from 'lucide-react'
 import { useLive, read, save, type Session } from './data'
-import { Banner, tabs, Stats, Scorecard, Feed } from './match'
+import { Banner, Stats, Scorecard, Feed } from './match'
 import { Modal, Auth, Prediction, Ask, ChatRoom, Leaders, Alerts } from './social'
+import { MatchCentre, type MatchDialogs } from './centre'
 import { Home } from './discovery'
 import './style.css'
 import './platform.css'
@@ -13,125 +14,70 @@ const DemoInsights = lazy(() => import('./demo-insights'))
 const Hosted = lazy(() => import('./hosted'))
 const Admin = lazy(() => import('./admin'))
 type Common = { session: Session | null; login: () => void }
-function Demo({ session, login, modal, show }: Common & { modal: string; show: (s: string) => void }) {
+function Demo({ session, login, modal, show }: Common & MatchDialogs) {
   const { data, status, freshSeq } = useLive()
-  const [tab, select] = useState(0)
-  const [section, choose] = useState('Figures')
-  const leaders = () => show('Leaderboard')
-  useEffect(() => {
-    const media = matchMedia('(min-width: 861px)')
-    const reset = () => {
-      if (media.matches) select((t) => (t > 2 ? 0 : t))
-    }
-    media.addEventListener('change', reset)
-    return () => media.removeEventListener('change', reset)
-  }, [])
-  return (
-    <main className={data && tab === 0 ? 'wrap is-live' : 'wrap'}>
-      {data ? (
-        <>
+  const [tab, select] = useState('Live')
+  if (data)
+    return (
+      <MatchCentre
+        tab={tab}
+        select={select}
+        modal={modal}
+        show={show}
+        banner={
           <Banner
             data={data}
             status={status}
             freshSeq={freshSeq}
             onDetails={() => show('Player stats')}
           />
-          <div className={'grid tab' + tab}>
-            <div className="maincol">
-              <section className="panel live">
-                <div className="tabs">
-                  {tabs.map(([label, Icon], i) => (
-                    <button key={i} aria-pressed={i === tab} onClick={() => select(i)}>
-                      <Icon size={18} />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {tab === 0 ? (
-                  <Feed data={data} />
-                ) : tab === 1 ? (
-                  <>
-                    <div className="switches scoreMenu">
-                      {[
-                        'Figures',
-                        'Overs',
-                        'Partnerships',
-                        'Statistics',
-                        'Playing XI',
-                        'Match info',
-                      ].map((v) => (
-                        <button key={v} aria-pressed={v === section} onClick={() => choose(v)}>
-                          {v}
-                        </button>
-                      ))}
-                    </div>
-                    {section === 'Figures' ? (
-                      <Scorecard data={data} />
-                    ) : (
-                      <Suspense fallback={<p className="empty">Loading…</p>}>
-                        <DemoInsights data={data} section={section} />
-                      </Suspense>
-                    )}
-                  </>
-                ) : tab === 2 ? (
-                  <ChatRoom session={session} login={login} chats={data.chats} />
-                ) : null}
-              </section>
+        }
+        feed={<Feed balls={data.balls} paged />}
+        figures={<Scorecard data={data} />}
+        insights={(section) => (
+          <Suspense fallback={<p className="empty">Loading…</p>}>
+            <DemoInsights data={data} section={section} />
+          </Suspense>
+        )}
+        chat={<ChatRoom session={session} login={login} chats={data.chats} />}
+        prediction={
+          <Prediction
+            session={session}
+            login={login}
+            key={session?.user.id}
+            leaders={() => show('Leaderboard')}
+            state={data.state}
+          />
+        }
+        ask={<Ask />}
+        details={<Stats card={data.state.cards.at(-1)!} />}
+        rankings={<Leaders rows={data.leaders} />}
+        control={<Alerts publicKey={data.key} />}
+      />
+    )
+  return (
+    <main className="wrap">
+      <div className="empty" role="status">
+        {status === 'Connecting' ? (
+          <>
+            <div className="skeleton">
+              <i />
+              <i />
+              <i />
             </div>
-            <aside>
-              <Prediction
-                session={session}
-                login={login}
-                key={session?.user.id}
-                leaders={leaders}
-                state={data.state}
-              />
-              <Ask />
-            </aside>
-          </div>
-          {modal === 'Player stats' && (
-            <Modal label={modal} close={() => show('')}>
-              <div className="detail">
-                <h2>Player stats</h2>
-                <Stats card={data.state.cards.at(-1)!} />
-              </div>
-            </Modal>
-          )}
-          {modal === 'Leaderboard' && (
-            <Modal label={modal} close={() => show('')}>
-              <Leaders rows={data.leaders} />
-            </Modal>
-          )}
-          <div className="demoControls">
-            <button aria-label="Leaderboard" onClick={leaders}>
-              <Trophy size={17} />
+            Loading live scores…
+          </>
+        ) : (
+          <>
+            {status === 'Offline'
+              ? 'Offline. Connect to load your first scorecard.'
+              : 'Match unavailable. Reconnecting…'}
+            <button className="link" onClick={() => location.reload()}>
+              Retry now
             </button>
-            <Alerts publicKey={data.key} />
-          </div>
-        </>
-      ) : (
-        <div className="empty" role="status">
-          {status === 'Connecting' ? (
-            <>
-              <div className="skeleton">
-                <i />
-                <i />
-                <i />
-              </div>
-              Loading live scores…
-            </>
-          ) : (
-            <>
-              {status === 'Offline'
-                ? 'Offline. Connect to load your first scorecard.'
-                : 'Match unavailable. Reconnecting…'}
-              <button className="link" onClick={() => location.reload()}>
-                Retry now
-              </button>
-            </>
-          )}
-        </div>
-      )}
+          </>
+        )}
+      </div>
     </main>
   )
 }
@@ -196,10 +142,15 @@ function App() {
       window.removeEventListener('beforeinstallprompt', available)
     }
   }, [])
+  const themeButton = (
+    <button className="icon" aria-label="Switch theme" onClick={() => theme(!dark)}>
+      {dark ? <Sun size={19} /> : <Moon size={19} />}
+    </button>
+  )
   return (
     <>
       <header>
-        <div className={'wrap bar ' + (demo ? 'demoNav' : '')}>
+        <div className={'wrap bar ' + (match ? 'demoNav' : '')}>
           <a className="brand" href="#/" title="Home">
             <img src="/mark.svg" alt="" />
             Krikbuzz<span>Live</span>
@@ -210,12 +161,8 @@ function App() {
               Matches
             </a>
           </nav>
-          {!demo && (
-            <button className="icon" aria-label="Switch theme" onClick={() => theme(!dark)}>
-              {dark ? <Sun size={19} /> : <Moon size={19} />}
-            </button>
-          )}
-          {session && !demo && (
+          {!match && themeButton}
+          {session && !match && (
             <a className="icon" href="#/admin" aria-label="Scoring workspace">
               <Settings size={19} />
             </a>
@@ -244,7 +191,15 @@ function App() {
         ) : demo ? (
           <Demo session={session} login={login} modal={modal} show={show} />
         ) : match ? (
-          <Hosted key={match} id={match} session={session} login={login} />
+          <Hosted
+            modal={modal}
+            show={show}
+            control={themeButton}
+            key={match}
+            id={match}
+            session={session}
+            login={login}
+          />
         ) : (
           <Home />
         )}

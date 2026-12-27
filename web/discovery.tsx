@@ -4,22 +4,8 @@ import { CalendarDays, ChevronRight, MapPin, Radio, Search, Star, WifiOff } from
 import { api, read, save } from './data'
 import type { Listing } from '../shared/host'
 import { useConditions } from './network'
-import { Flag } from './match'
-export function emblem(code: string) {
-  return code === 'IND' || code === 'AUS' ? (
-    <Flag india={code === 'IND'} />
-  ) : (
-    <i
-      className="crest"
-      style={{
-        backgroundColor:
-          'hsl(' + ([...code].reduce((n, x) => n * 7 + x.charCodeAt(0), 0) % 360) + ' 54% 29%)',
-      }}
-    >
-      {code.slice(0, 2)}
-    </i>
-  )
-}
+import { emblem } from './match'
+
 export function matchLink(id: string) {
   return '#/match/' + id
 }
@@ -279,7 +265,7 @@ export function Home() {
             <p>{m.tournament}</p>
             {m.teams.map((t, i) => (
               <div className="fixtureRow" key={i}>
-                {emblem(t.code)}
+                {emblem(t)}
                 <strong>{t.name}</strong>
                 <span>{m.scores[i]}</span>
               </div>

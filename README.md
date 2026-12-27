@@ -13,10 +13,10 @@ A mobile-first cricket PWA for following a match, scoring your own fixture and a
 ### Follow a match
 
 1. Open **Matches**. Filter by tournament or format, or search by team, code or venue. **All** includes scheduled and completed fixtures. No account is required to watch.
-2. Open a live card. The score, batters, bowler and latest delivery stay together. Scroll through older commentary and use **Jump to latest** when ready. **Scorecard** switches between sides and innings.
+2. Open a live card. The score, batters, bowler and latest delivery stay together. Scroll through older commentary and use **Jump to latest** when ready. All demos and published matches use the same **Scorecard**. Switch batting teams under **Figures**, or swipe the single row for **Overs**, **Partnerships**, **Statistics**, **Playing XI** and **Match info**. Returning to the scorecard restores the selected section.
 3. Tap the sparkles **Effects** button on the score panel. Try **Four**, **Six** or **Wicket** under Preview. These local previews send no scoring command. **Auto** adapts to the connection, **Full** adds a larger spray, and **Off** disables motion. The browser remembers the choice.
 4. Open **Ask** and try “Who is the top scorer?” or “What happened on the last ball?” Voice input is available in supporting browsers. On the main demo, the bell controls wicket notifications.
-5. Sign up to post in **Fan chat** or choose a runs bucket in **Predict**. The first delivery locks the over, even a wide. After six legal balls the exact bucket earns 10 points, an adjacent bucket earns 3 and the other earns 0. Extras count. Check the live leaderboard.
+5. Sign up to post in **Fan chat** or choose a runs bucket in **Predict**. The first delivery locks the over, even a wide. After six legal balls the exact bucket earns 10 points, an adjacent bucket earns 3 and the other earns 0. Extras count. Open the trophy for the live leaderboard. On desktop, **Predict** and **Ask** sit alongside the feed.
 
 | Match | Format | Behaviour | Background |
 |---|---|---|---|

@@ -1,20 +1,9 @@
 import { Burst, EffectSettings } from './burst'
-import { memo, useState, useRef } from 'react'
-import {
-  ChevronDown,
-  MapPin,
-  Radio,
-  Table2,
-  MessagesSquare,
-  Target,
-  Sparkles,
-  Activity,
-  ArrowUp,
-  ChevronRight,
-} from 'lucide-react'
+import { memo, useState, useRef, type ReactNode } from 'react'
+import { ChevronDown, MapPin, Sparkles, Activity, ArrowUp, ChevronRight } from 'lucide-react'
 import { teams, overs, rate, type Ball, type Card } from '../shared/game'
 import { api, type Centre } from './data'
-export function Flag({ india }: { india: boolean }) {
+function Flag({ india }: { india: boolean }) {
   return india ? (
     <svg viewBox="0 0 36 24" aria-hidden="true">
       <path fill="#fff" d="M0 0h36v24H0z" />
@@ -56,17 +45,60 @@ export function Flag({ india }: { india: boolean }) {
     </svg>
   )
 }
-function Marker({ b }: { b?: Ball }) {
+export function emblem({ code, name }: { code: string; name: string }) {
+  const country = name.trim().toLowerCase()
+  return (code === 'IND' && country === 'india') || (code === 'AUS' && country === 'australia') ? (
+    <Flag india={code === 'IND'} />
+  ) : (
+    <i
+      className="crest"
+      style={{
+        backgroundColor:
+          'hsl(' + ([...code].reduce((n, x) => n * 7 + x.charCodeAt(0), 0) % 360) + ' 54% 29%)',
+      }}
+    >
+      {code.slice(0, 2)}
+    </i>
+  )
+}
+export type DisplayBall = Pick<
+  Ball,
+  | 'seq'
+  | 'loop'
+  | 'innings'
+  | 'over'
+  | 'ballInOver'
+  | 'striker'
+  | 'bowler'
+  | 'bat'
+  | 'extra'
+  | 'runs'
+  | 'legal'
+  | 'overEnd'
+  | 'inningsEnd'
+  | 'milestones'
+  | 'timestamp'
+  | 'commentary'
+> & { wicket?: string; score: Pick<Ball['score'], 'runs' | 'wickets' | 'legalBalls'> }
+function Marker({ b }: { b?: DisplayBall }) {
   const value = !b ? '' : b.wicket ? 'W' : b.extra ? b.runs + b.extra : b.runs
   return <span className={'marker m' + value}>{value}</span>
 }
-function deliveryTitle(b: Ball) {
-  const ending = b.inningsEnd ? (b.innings === 1 ? 'Innings break' : 'Match over') : ''
+function deliveryTitle(b: DisplayBall) {
+  const ending = b.inningsEnd ? 'Innings break' : ''
   const milestone = b.milestones?.[0]
   const result = b.wicket ? 'Wicket' : b.bat === 6 ? 'Six' : b.bat === 4 ? 'Four' : ''
   return { ending, milestone, result }
 }
-function Latest({ ball: b, animated, winner }: { ball: Ball; animated: boolean; winner: string }) {
+function Latest({
+  ball: b,
+  animated,
+  winner,
+}: {
+  ball: DisplayBall
+  animated: boolean
+  winner: string
+}) {
   const { ending, milestone, result } = deliveryTitle(b)
   const title = winner || ending || milestone || result || 'Latest ball'
   const kind = winner
@@ -123,9 +155,6 @@ export function Banner({
   // A ball carries its own authoritative score, even ahead of the next full card.
   const score = last?.score ?? c
   const innings = last?.innings ?? s.innings
-  const over = balls
-    .filter((b) => b.loop === last.loop && b.innings === innings && b.over === last.over)
-    .reverse()
   const left = 120 - score.legalBalls,
     target = s.cards[0].runs + 1,
     need = target - score.runs
@@ -147,16 +176,100 @@ export function Banner({
   const animated = last?.seq === freshSeq
   const pair = [c.batters[c.striker], c.batters[c.partner]]
   const bowler = c.bowlers[(c.overRuns.length - 1) % c.bowlers.length]
+  return (
+    <MatchHeader
+      status={status}
+      format="T20"
+      competition="Demo match"
+      venue="Wankhede Stadium, Mumbai"
+      teams={teams.map((name, i) => ({
+        name,
+        code: i ? 'AUS' : 'IND',
+        card: innings === i + 1 ? score : s.cards[i],
+      }))}
+      active={innings - 1}
+      balls={balls}
+      animated={animated}
+      ended={ended}
+      line={line}
+      winner={winner}
+      target={innings === 2 ? target : 0}
+      limit={20}
+      freeHit={c.freeHit}
+      pair={pair}
+      bowler={bowler}
+      onDetails={onDetails}
+    />
+  )
+}
+type Side = {
+  name: string
+  code: string
+  previous?: string
+  card?: Ball['score']
+}
+type HeaderProps = {
+  status: string
+  format: string
+  competition: string
+  venue: string
+  banner?: string
+  teams: Side[]
+  active: number
+  innings?: number
+  balls: DisplayBall[]
+  animated: boolean
+  ended: boolean
+  line: string
+  winner: string
+  target: number
+  limit: number
+  freeHit: boolean
+  pair: Pick<Card['batters'][number], 'name' | 'runs' | 'balls'>[]
+  bowler?: Pick<Card['bowlers'][number], 'name' | 'runs' | 'wickets' | 'balls'>
+  onDetails: () => void
+}
+export function MatchHeader({
+  status,
+  format,
+  competition,
+  venue,
+  banner = 'stadium',
+  teams,
+  active,
+  innings = active + 1,
+  balls,
+  animated,
+  ended,
+  line,
+  winner,
+  target,
+  limit,
+  freeHit,
+  pair,
+  bowler,
+  onDetails,
+}: HeaderProps) {
+  const score = teams[active]?.card
+  const last = balls[0]
+  const over = balls
+    .filter((b) => b.loop === last.loop && b.innings === last.innings && b.over === last.over)
+    .reverse()
+  const left = limit * 6 - (score?.legalBalls ?? 0)
+  const need = target - (score?.runs ?? 0)
   const overTotal = over.reduce((n, b) => n + b.runs, 0)
   return (
-    <section className="pinned" aria-label="India versus Australia live scoreboard">
-      <div className="hero">
+    <section
+      className="pinned"
+      aria-label={teams.map((t) => t.name).join(' versus ') + ' live scoreboard'}
+    >
+      <div className="hero" data-banner={banner}>
         <div className="meta">
           <strong className={'badge ' + (status === 'Live' ? '' : 'muted')}>
             <i />
             {status}
           </strong>
-          {status !== 'Live' && last ? (
+          {['Offline', 'Connecting', 'Reconnecting'].includes(status) && last ? (
             <span>
               Last ball{' '}
               {new Date(last.timestamp).toLocaleTimeString([], {
@@ -167,11 +280,12 @@ export function Banner({
             </span>
           ) : (
             <>
-              <b>T20</b>
-              <span>•</span>Demo match
+              <b>{format}</b>
+              <span>•</span>
+              <span className="matchCup">{competition}</span>
               <span className="venue">
                 <MapPin size={14} />
-                Wankhede Stadium, Mumbai
+                {venue}
               </span>
             </>
           )}
@@ -179,22 +293,23 @@ export function Banner({
         </div>
         <div className="scores">
           {teams.map((team, i) => {
-            const active = innings === i + 1
-            const card = active ? score : i === 0 ? s.cards[0] : null
+            const current = active === i
+            const { card } = team
             return (
-              <div key={team} className={active ? 'team active' : 'team'}>
-                <Flag india={!i} />
-                <b aria-label={team}>{team.slice(0, 3).toUpperCase()}</b>
+              <div key={team.code} className={current ? 'team active' : 'team'}>
+                {emblem(team)}
+                <b aria-label={team.name}>{team.code}</b>
                 {card ? (
                   <>
                     <strong
-                      key={active ? last?.seq : team}
-                      className={active && animated && (last.runs || last.wicket) ? 'changed' : ''}
+                      key={current ? last?.seq : team.code}
+                      className={current && animated && (last?.runs || last?.wicket) ? 'changed' : ''}
                     >
                       {card.runs}/{card.wickets}
                     </strong>
                     <span>({card.overs})</span>
-                    {active && !ended && <span className="bat" aria-label="Batting" />}
+                    {team.previous && <span className="previous">Earlier {team.previous}</span>}
+                    {current && !ended && <span className="bat" aria-label="Batting" />}
                   </>
                 ) : (
                   <span className="yet">Yet to bat</span>
@@ -203,76 +318,93 @@ export function Banner({
             )
           })}
         </div>
-        <div className="rates">
-          <span>
-            CRR <b>{score.runRate.toFixed(2)}</b>
-          </span>
-          {innings === 1 ? (
+        {score && (
+          <div className="rates">
             <span>
-              Projected <b>{ended ? score.runs : Math.round(score.runRate * 20)}</b>
+              CRR <b>{score.runRate.toFixed(2)}</b>
             </span>
-          ) : (
-            <>
-              <span>
-                RRR <b>{ended ? '—' : rate(need, left).toFixed(2)}</b>
-              </span>
-              <span>
-                Target <b>{target}</b>
-              </span>
-            </>
-          )}
-        </div>
+            {target ? (
+              <>
+                {limit > 0 && (
+                  <span>
+                    RRR <b>{ended ? '—' : rate(Math.max(0, need), left).toFixed(2)}</b>
+                  </span>
+                )}
+                <span>
+                  Target <b>{target}</b>
+                </span>
+              </>
+            ) : (
+              limit > 0 && (
+                <span>
+                  Projected <b>{ended ? score.runs : Math.round(score.runRate * limit)}</b>
+                </span>
+              )
+            )}
+          </div>
+        )}
         <div className="situation">
           {line}
-          {c.freeHit && !ended && <b>Free hit</b>}
+          {freeHit && !ended && <b>Free hit</b>}
         </div>
-        <div className="over">
-          <span>This over</span>
-          <div className="dots">
-            {over.map((b) => (
-              <Marker key={b.seq} b={b} />
-            ))}
-            {Array.from({ length: Math.max(0, 6 - over.filter((b) => b.legal).length) }, (_, i) => (
-              <Marker key={'empty' + i} />
-            ))}
+        {score && (
+          <div className="over">
+            <span>{last && last.innings !== innings ? 'Last over' : 'This over'}</span>
+            <div className="dots">
+              {over.map((b) => (
+                <Marker key={b.seq} b={b} />
+              ))}
+              {Array.from({ length: Math.max(0, 6 - over.filter((b) => b.legal).length) }, (_, i) => (
+                <Marker key={'empty' + i} />
+              ))}
+            </div>
+            <em />
+            <b>
+              {overTotal} {overTotal === 1 ? 'run' : 'runs'}
+            </b>
           </div>
-          <em />
-          <b>
-            {overTotal} {overTotal === 1 ? 'run' : 'runs'}
-          </b>
-        </div>
-      </div>
-      <button
-        className="players"
-        onClick={onDetails}
-        aria-label="Expand player stats"
-        aria-haspopup="dialog"
-      >
-        {pair.map((b, i) => (
-          <span key={b.name}>
-            <span>
-              {b.name.split(' ').at(-1)}
-              {!i && !c.ended && <i className="bat" />}
-            </span>
-            <strong>
-              {b.runs} <small>({b.balls})</small>
-            </strong>
-          </span>
-        ))}
-        {bowler && (
-          <span className="bowling">
-            <span>{bowler.name.split(' ').at(-1)}</span>
-            <strong>
-              {bowler.wickets}/{bowler.runs} <small>({overs(bowler.balls)})</small>
-            </strong>
-          </span>
         )}
-        <ChevronDown size={16} />
-      </button>
+      </div>
+      {pair.length > 0 && (
+        <button
+          className="players"
+          onClick={onDetails}
+          aria-label="Expand player stats"
+          aria-haspopup="dialog"
+        >
+          {pair.map((b, i) => (
+            <span key={i}>
+              <span>
+                {b.name.split(' ').at(-1) || 'Next in'}
+                {!i && b.name && !ended && <i className="bat" />}
+              </span>
+              <strong>
+                {b.runs} <small>({b.balls})</small>
+              </strong>
+            </span>
+          ))}
+          {bowler && (
+            <span className="bowling">
+              <span>{bowler.name.split(' ').at(-1) || 'New over'}</span>
+              <strong>
+                {bowler.wickets}/{bowler.runs} <small>({overs(bowler.balls)})</small>
+              </strong>
+            </span>
+          )}
+          <ChevronDown size={16} />
+        </button>
+      )}
       {last && <Latest ball={last} animated={animated} winner={winner} />}
       <span className="sr" aria-live="polite" aria-atomic="true">
-        {last && (last.wicket || last.bat >= 4 || last.milestones?.length || last.overEnd || ended)
-          ? [winner, last.milestones?.join(' '), last.commentary, score.runs + ' for ' + score.wickets]
+        {last &&
+        score &&
+        (last.wicket || last.bat >= 4 || last.milestones?.length || last.overEnd || ended)
+          ? [
+              winner,
+              last.milestones?.join(' '),
+              last.commentary,
+              last.score.runs + ' for ' + last.score.wickets,
+            ]
               .filter(Boolean)
               .join('. ')
           : ''}
@@ -280,16 +412,29 @@ export function Banner({
     </section>
   )
 }
-export const tabs = [
-  ['Live', Radio],
-  ['Scorecard', Table2],
-  ['Fan chat', MessagesSquare],
-  ['Predict', Target],
-  ['Ask', Sparkles],
-] as const
 export function Stats({ card: c, full = false }: { card: Card; full?: boolean }) {
   const bat = full ? c.batters.slice(0, c.wickets + 2) : [c.batters[c.striker], c.batters[c.partner]]
   const bowl = full ? c.bowlers.slice(0, c.overRuns.length) : [c.bowlers[(c.overRuns.length - 1) % 5]]
+  return (
+    <Figures
+      bat={bat}
+      bowl={bowl.filter(Boolean)}
+      striker={c.ended ? '' : c.batters[c.striker].name}
+      total={full ? c : undefined}
+    />
+  )
+}
+export function Figures({
+  bat,
+  bowl,
+  striker,
+  total,
+}: {
+  bat: Card['batters']
+  bowl: Card['bowlers']
+  striker: string
+  total?: Pick<Card, 'runs' | 'overs' | 'extras' | 'wickets'> & { breakdown?: string }
+}) {
   return (
     <div className="stats">
       <table aria-label="Batting">
@@ -305,10 +450,8 @@ export function Stats({ card: c, full = false }: { card: Card; full?: boolean })
             <tr key={b.name}>
               <td>
                 {b.name}
-                {!c.ended && b === c.batters[c.striker] && (
-                  <span className="bat" aria-label="On strike" />
-                )}
-                {full && <small>{b.out || 'Not out'}</small>}
+                {striker === b.name && <span className="bat" aria-label="On strike" />}
+                {total && <small>{b.out || 'Not out'}</small>}
               </td>
               <td>{b.runs}</td>
               <td>{b.balls}</td>
@@ -319,15 +462,16 @@ export function Stats({ card: c, full = false }: { card: Card; full?: boolean })
           ))}
         </tbody>
       </table>
-      {full && (
+      {total && (
         <div className="total">
-          Extras <b>{c.extras}</b>{' '}
+          Extras <b>{total.extras}</b>
+          {total.breakdown && <small>{total.breakdown}</small>}{' '}
           <span>
             Total{' '}
             <b>
-              {c.runs}/{c.wickets}
+              {total.runs}/{total.wickets}
             </b>{' '}
-            ({c.overs})
+            ({total.overs})
           </span>
         </div>
       )}
@@ -355,33 +499,76 @@ export function Stats({ card: c, full = false }: { card: Card; full?: boolean })
     </div>
   )
 }
-export function Scorecard({ data }: { data: Centre }) {
+export function ScoreBook({
+  sides,
+  periods,
+}: {
+  sides: { name: string; code: string; value: string }[]
+  periods: {
+    team: string
+    super?: boolean
+    runs: number
+    wickets: number
+    overs: string
+    body: ReactNode
+  }[]
+}) {
   const [team, pick] = useState('')
+  const selected = team ? periods.filter((p) => p.team === team) : periods.slice(-1)
   return (
     <>
       <label className="teamSwitch">
         Batting team
         <select aria-label="Batting team" value={team} onChange={(e) => pick(e.target.value)}>
           <option value="">Current innings</option>
-          {teams.map((t) => (
-            <option key={t}>{t}</option>
+          {sides.map((t) => (
+            <option key={t.value} value={t.value}>
+              {t.name}
+            </option>
           ))}
         </select>
       </label>
-      {team && !data.state.cards.some((c) => c.team === team) && (
-        <p className="empty">{team} have yet to bat.</p>
+      {!selected.length && (
+        <p className="empty">
+          {team
+            ? sides.find((t) => t.value === team)?.name + ' have yet to bat.'
+            : 'Waiting for the opening delivery.'}
+        </p>
       )}
-      {data.state.cards
-        .filter((c) => (team ? c.team === team : c === data.state.cards.at(-1)))
-        .map((c) => (
-          <section key={c.team}>
+      {selected.map((c) => {
+        const side = sides.find((t) => t.value === c.team)!
+        return (
+          <section key={periods.indexOf(c)}>
             <h2 className="cardtitle">
-              <Flag india={c.team === 'India'} />
-              {c.team}{' '}
+              {emblem(side)}
+              {side.name}
+              {c.super
+                ? ' · Super over'
+                : selected.length > 1
+                  ? ' · Innings ' + (periods.indexOf(c) + 1)
+                  : ''}
               <span>
                 {c.runs}/{c.wickets} ({c.overs})
               </span>
             </h2>
+            {c.body}
+          </section>
+        )
+      })}
+    </>
+  )
+}
+export function Scorecard({ data }: { data: Centre }) {
+  return (
+    <ScoreBook
+      sides={teams.map((name, i) => ({ name, code: i ? 'AUS' : 'IND', value: name }))}
+      periods={data.state.cards.map((c) => ({
+        team: c.team,
+        runs: c.runs,
+        wickets: c.wickets,
+        overs: c.overs,
+        body: (
+          <>
             <Stats card={c} full />
             {c.ended && (
               <div className="recap">
@@ -397,12 +584,13 @@ export function Scorecard({ data }: { data: Centre }) {
                 </ul>
               </div>
             )}
-          </section>
-        ))}
-    </>
+          </>
+        ),
+      }))}
+    />
   )
 }
-const DeliveryRow = memo(function DeliveryRow({ b }: { b: Ball }) {
+const DeliveryRow = memo(function DeliveryRow({ b }: { b: DisplayBall }) {
   return (
     <article data-ball={b.seq}>
       <b>
@@ -429,17 +617,22 @@ const DeliveryRow = memo(function DeliveryRow({ b }: { b: Ball }) {
   )
 })
 
-export function Feed({ data }: { data: Centre }) {
+export function Feed({ balls, paged = false }: { balls: DisplayBall[]; paged?: boolean }) {
   const [filter, setFilter] = useState('All balls')
   const view = useRef<HTMLDivElement>(null)
   // Freeze only the history while reading. The pinned delivery stays live on every tab.
-  const [reading, hold] = useState<Ball[] | null>(null)
+  const [reading, hold] = useState<DisplayBall[] | null>(null)
   const [earlier, append] = useState<Ball[]>([])
   const [busy, wait] = useState(false)
   const [error, fail] = useState(false)
-  const recent = reading ?? data.balls
+  const recent = reading ?? balls
   const head = recent[0]
-  const unseen = head ? Math.max(0, data.balls[0].seq - head.seq) : 0
+  const unseen =
+    reading && head
+      ? paged
+        ? Math.max(0, (balls[0]?.seq ?? 0) - head.seq)
+        : balls.filter((b) => b.seq > head.seq).length
+      : 0
   const oldest = recent.at(-1)?.seq ?? 0
   const older = earlier.filter((b) => b.seq < oldest)
   const history = older[0]?.seq === oldest - 1 ? recent.concat(older) : recent
@@ -500,18 +693,23 @@ export function Feed({ data }: { data: Centre }) {
         aria-label="Earlier commentary"
         onScroll={(e) => {
           if (e.currentTarget.scrollTop <= 1) hold(null)
-          else if (!reading) hold(data.balls)
+          else if (!reading) hold(balls)
         }}
       >
         {!list.length && (
           <p className="empty">
-            {filter === 'All balls' ? 'The first ball is above.' : 'No matches in these deliveries.'}
+            {!head
+              ? 'Waiting for the opening delivery.'
+              : filter === 'All balls'
+                ? 'The first ball is above.'
+                : 'No matches in these deliveries.'}
           </p>
         )}
         {list.map((b) => (
           <DeliveryRow key={b.seq} b={b} />
         ))}
-        {tail &&
+        {paged &&
+          tail &&
           tail.seq > 1 &&
           tail.loop === head.loop &&
           !(

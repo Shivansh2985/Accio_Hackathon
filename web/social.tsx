@@ -147,7 +147,9 @@ export function Prediction({
   state,
   leaders,
   hosted,
+  children,
 }: Props & {
+  children?: ReactNode
   state?: State
   leaders: () => void
   hosted?: { id: string; target: ReturnType<typeof nextOver>; refresh: number; team: string }
@@ -244,6 +246,7 @@ export function Prediction({
         </button>
       )}
       {error && <p role="alert">{error}</p>}
+      {children}
     </section>
   )
 }

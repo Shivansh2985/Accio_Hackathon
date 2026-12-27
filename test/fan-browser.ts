@@ -60,7 +60,7 @@ try {
   await page.addInitScript((s) => localStorage.setItem('session', JSON.stringify(s)), auth)
   const errors: string[] = []
   const nav = (tab: Page, name: string) =>
-    tab.locator('.fanNav').getByRole('button', { name, exact: true }).click()
+    tab.locator('.tabs').getByRole('button', { name, exact: true }).click()
   const shot = async (tab: Page, name: string) => {
     await tab.evaluate(() => window.scrollTo(0, 0))
     await tab.screenshot({ path: dir + name + '.png', animations: 'disabled', fullPage: true })
@@ -76,7 +76,7 @@ try {
     })
     t.setDefaultTimeout(8000)
     await t.goto(base + '/#/match/' + f.id)
-    await t.locator('.state.upcoming').waitFor()
+    await t.locator('.hero .badge', { hasText: 'Upcoming' }).waitFor()
   }
   if (process.env.REQUIRE_LOCAL_AI) {
     for (let i = 0; i < 100; i++) {
@@ -117,10 +117,10 @@ try {
   await team.selectOption('1')
   await page.getByText('Australia have yet to bat.').waitFor()
   await team.selectOption('0')
-  await page.locator('.figures').first().getByText('Abhishek Sharma').waitFor()
+  await page.locator('.stats table').first().getByText('Abhishek Sharma').waitFor()
   await shot(page, 'team')
   await nav(page, 'Predict')
-  await page.locator('.openRanks').click()
+  await page.locator('.predict .points').click()
   for (let i = 0; i < 4; i++) await event({ kind: 'ball', bat: 0 })
   await event({ kind: 'ball', out: 'caught', fielder: 'Josh Inglis' })
   await page
