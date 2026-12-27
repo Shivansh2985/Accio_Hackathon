@@ -281,6 +281,7 @@ export function demoListing(s: State): Listing {
   return {
     id: 'demo',
     title: 'India vs Australia',
+    banner: 'stadium',
     sample: true,
     featured: true,
     format: 'T20',

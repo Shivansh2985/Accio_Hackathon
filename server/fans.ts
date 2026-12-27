@@ -15,6 +15,7 @@ export const fanSchema = [
   `create table if not exists fixture_picks(match_id text references fixtures,user_id uuid references users,loop integer,innings integer,over_no integer,bucket text not null,points integer,primary key(match_id,user_id,loop,innings,over_no))`,
   'create index if not exists fixture_over on fixture_picks(match_id,loop,innings,over_no)',
   'create table if not exists sample_archive(match_id text references fixtures,seq integer,detail jsonb not null,primary key(match_id,seq))',
+  'create table if not exists sample_blocks(match_id text references fixtures,first_seq integer,last_seq integer,payload bytea not null,primary key(match_id,first_seq))',
   "insert into migrations(name) values('003_fans') on conflict do nothing",
 ]
 export function overTotals(b: Board) {

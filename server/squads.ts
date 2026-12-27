@@ -1,6 +1,6 @@
 import type { Team, PlayerRole } from '../shared/host.ts'
 
-// Editable starter XIs and reserves. Sources and selection date in docs/ROSTERS.md.
+// Editable starter XIs and reserves. Sources in README.md under Data and artwork.
 function squad(name: string, code: string, rows: string): Team {
   const role: Record<string, PlayerRole> = { B: 'Batter', W: 'Keeper', A: 'Allrounder', P: 'Bowler' }
   const entries = rows.split('|').map((x) => [x.slice(1), role[x[0]]])

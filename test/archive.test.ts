@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import WebSocket from 'ws'
 import { build } from '../server/app.ts'
 import { initial, applyBall, simulate } from '../shared/game.ts'
-import { compact } from '../server/history.ts'
+import { compact, archiveSample } from '../server/history.ts'
 import { demoOptions, CommentaryQueue } from '../server/commentary.ts'
 
 test(
@@ -84,3 +84,51 @@ test('bounded commentary work, named dismissal, illegal ball explanation', async
     false,
   )
 })
+
+test(
+  'banner migration and sample replay across legacy rows, compressed loops and the current board',
+  { timeout: 30000 },
+  async () => {
+    const a = await build({ database: 'memory://', interval: 0, secret: randomUUID(), model: false })
+    try {
+      const base = await a.app.listen({ host: '127.0.0.1', port: 0 })
+      const schedule = (await a.app.inject('/api/schedule')).json()
+      assert.deepEqual(
+        schedule.filter((s: any) => s.sample && s.id !== 'demo').map((s: any) => s.banner),
+        ['sunset', 'seam', 'violet', 'seam', 'sunset'],
+      )
+      const [{ board }] = await a.db.query("select board from fixtures where id='sample-1'")
+      const original = board.deliveries[0]
+      await a.db.transaction(async (q) => {
+        await q("insert into sample_archive values('sample-1',1,$1)", [JSON.stringify(original)])
+        for (const start of [2, 302])
+          await archiveSample(
+            q,
+            'sample-1',
+            Array.from({ length: 300 }, (_, i) => ({ ...original, id: start + i })),
+          )
+        board.deliveries = [{ ...original, id: 602 }]
+        await q("update fixtures set board=$1 where id='sample-1'", [JSON.stringify(board)])
+      })
+      const { balls } = (await a.app.inject('/api/matches/sample-1/balls?since=0')).json()
+      assert.deepEqual(
+        balls.map((b: any) => b.seq),
+        Array.from({ length: 602 }, (_, i) => i + 1),
+      )
+      const ws = new WebSocket(base.replace('http', 'ws') + '/ws?matchId=sample-1&since=299')
+      const seq: number[] = []
+      ws.on('message', (raw) => {
+        const m = JSON.parse(raw.toString())
+        if (m.type === 'ball') seq.push(m.seq)
+        if (m.type === 'ready') ws.close()
+      })
+      await once(ws, 'close')
+      assert.deepEqual(
+        seq,
+        balls.slice(299).map((b: any) => b.seq),
+      )
+    } finally {
+      await a.close()
+    }
+  },
+)

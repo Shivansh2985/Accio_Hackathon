@@ -196,7 +196,7 @@
   overflow: hidden;
   z-index: 20;
   contain: strict;
-  animation: burstFade 1050ms ease-out both;
+  animation: burstFade 1450ms ease-out both;
 }
 .matchBurst::before,
 .matchBurst::after {
@@ -230,7 +230,7 @@
   width: 6px;
   height: 14px;
   border-radius: 5px;
-  animation: toss 900ms var(--delay) cubic-bezier(0.14, 0.68, 0.32, 1) both;
+  animation: toss 1150ms var(--delay) cubic-bezier(0.14, 0.68, 0.32, 1) both;
 }
 .spray i:nth-child(3n) {
   height: 6px;
@@ -465,4 +465,122 @@ html:not([data-scenery='on']) .matchScore[data-banner='sunset'] {
 .scorerLine p {
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+.effectsControl {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 5px;
+  margin-left: auto;
+  padding: 5px 9px;
+  background: #07162b8c;
+  border: 1px solid #ffffff45;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 650;
+  color: white;
+}
+.effectsControl svg {
+  color: var(--lime);
+}
+.matchCup {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.effectsPanel {
+  display: grid;
+  gap: 14px;
+  color: var(--ink);
+  text-align: left;
+}
+.effectsPanel .choices {
+  display: flex;
+  gap: 8px;
+}
+.effectsPanel button {
+  flex: 1;
+  padding: 11px 5px;
+  border-radius: 9px;
+  color: var(--ink);
+  font-weight: 650;
+  border: 1px solid var(--line);
+  background: var(--shade);
+}
+.effectsPanel button[aria-pressed='true'] {
+  background: var(--lime);
+  color: #07162b;
+  border-color: transparent;
+}
+.effectsPanel p,
+.effectsPanel small {
+  margin: 0;
+  color: var(--sub);
+  line-height: 1.5;
+}
+.effectsPanel strong {
+  font-size: 14px;
+}
+.burstCall {
+  position: absolute;
+  z-index: 1;
+  bottom: max(12%, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%) skew(-9deg);
+  display: grid;
+  justify-items: center;
+  white-space: nowrap;
+  background: linear-gradient(115deg, var(--c1), var(--c2));
+  padding: 4px 5px;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px #08172e4d;
+  animation: callArrive 350ms cubic-bezier(0.14, 0.7, 0.32, 1.25) both;
+}
+.burstCall strong {
+  font-size: clamp(29px, 9vw, 62px);
+  font-weight: 950;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: -0.035em;
+  color: white;
+  background: linear-gradient(110deg, #0c1835, #162947);
+  padding: 8px 0.68em;
+  border-radius: 8px;
+}
+.burstCall small {
+  font-weight: 850;
+  color: #07162b;
+  background: white;
+  padding: 2px 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+@keyframes callArrive {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 35%) scale(0.6) skew(-9deg);
+  }
+}
+html[data-effects='light'] .matchBurst::after,
+html[data-effects='light'] .sparks {
+  display: none;
+}
+html[data-effects='light'] .matchBurst::before {
+  animation: none;
+  opacity: 0.55;
+}
+html[data-effects='light'] .spray i {
+  box-shadow: none;
+}
+html[data-effects='light'] .burstCall {
+  box-shadow: none;
+}
+@media (max-width: 370px), (max-height: 450px) {
+  .effectsControl span {
+    display: none;
+  }
+  .effectsControl {
+    padding: 5px;
+  }
 }

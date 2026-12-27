@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream'
+import { archiveSample, samplePage } from './history.ts'
 import { fanRoutes, fanSchema, settle, publishRanks } from './fans.ts'
 import { nextHosted, wireBall } from '../shared/host.ts'
 import { squads } from './squads.ts'
@@ -91,7 +93,6 @@ function samples() {
     ['Bengaluru', 'Hyderabad', 'Metro League', 'T20', 'Bengaluru'],
     ['Indore', 'Surat', 'Coastal Cup', 'T10', 'Surat'],
   ]
-  if (process.env.COMPACT_CLOUD === 'true') return []
   return pairs.map(([a, b, cup, format, venue], i) => {
     const teams = [a, b].map((name, t) => ({
       name,
@@ -113,6 +114,7 @@ function samples() {
     const setup: Setup = {
       ...emptySetup(),
       teams,
+      superOver: false,
       banner: bannerFor('sample-' + (i + 1)),
       title: a + ' vs ' + b,
       tournament: cup,
@@ -148,12 +150,14 @@ async function migrate(db: DB) {
       await q("insert into migrations(name) values('002_rosters')")
     }
     await q('delete from visits where touched < $1', [Date.now() - 60 * 86400000])
-    if (!(await q('select id from fixtures where sample=true limit 1')).length)
+    if (!(await q("select 1 from migrations where name='004_banner_samples'")).length) {
       for (const f of samples())
         await q(
           'insert into fixtures(id,setup,board,version,updated,draft,sample) values($1,$2,$3,1,$4,false,true) on conflict do nothing',
           [f.id, JSON.stringify(f.setup), JSON.stringify(f.board), Date.now()],
         )
+      await q("insert into migrations(name) values('004_banner_samples')")
+    }
   })
 }
 export async function fixture(q: Query, id: string, lock = false): Promise<Fixture> {
@@ -288,9 +292,11 @@ export async function hosting(
     const [demo] = await q("select state from matches where id='demo'")
     return [
       demoListing(demo.state),
-      ...(await q('select id,setup,board,sample,version from fixtures where not draft order by id')).map(
-        listing,
-      ),
+      ...(
+        await q(
+          "select id,setup,board - 'deliveries' as board,sample,version from fixtures where not draft order by id",
+        )
+      ).map(listing),
     ]
   })
   app.get('/api/matches/:id', async (req) => {
@@ -310,26 +316,29 @@ export async function hosting(
       [f.id, ...f.setup.teams.map((t) => t.name)],
     )
   })
-  app.get('/api/matches/:id/balls', async (req) => {
+  app.get('/api/matches/:id/balls', async (req, reply) => {
     const f = await fixture(q, param(req))
     requireRule(!f.draft, 'Match not found.', 404)
     const { since } = z
       .object({ since: z.coerce.number().int().nonnegative().default(0) })
       .parse(req.query)
-    const archived = f.sample
-      ? (
-          await q(
-            'select detail from sample_archive where match_id=$1 and seq>$2 and seq<$3 order by seq',
-            [f.id, since, f.board.deliveries[0]?.id ?? 0],
-          )
-        ).map((r) => r.detail)
-      : []
-    return {
-      version: f.version,
-      balls: [...archived, ...f.board.deliveries.filter((d) => d.id > since)].map((d) =>
-        wireBall(f.id, d),
-      ),
+    const first = f.board.deliveries[0]?.id ?? 0
+    const tail = f.board.deliveries.filter((d) => d.id > since).map((d) => wireBall(f.id, d))
+    if (!f.sample || since >= first - 1) return { version: f.version, balls: tail }
+    // Use the pinned fixture as the replay boundary even if a loop ends mid-request.
+    async function* history() {
+      let cursor = since
+      yield '{"version":' + f.version + ',"balls":['
+      while (cursor < first - 1) {
+        const page = await samplePage(q, f.id, cursor, first)
+        if (!page.length) throw Error('Sample history unavailable')
+        yield JSON.stringify(page.map((d) => wireBall(f.id, d))).slice(1, -1) + ','
+        cursor = page.at(-1)!.id
+      }
+      yield JSON.stringify(tail).slice(1)
+      yield '}'
     }
+    return reply.type('application/json').send(Readable.from(history(), { objectMode: false }))
   })
   app.get('/api/admin', async (req) => {
     const u = await auth(req),
@@ -580,52 +589,54 @@ export async function hosting(
     return out.value
   })
   let ticking = false
-  const timer =
-    interval && process.env.COMPACT_CLOUD !== 'true'
-      ? setInterval(async () => {
-          if (ticking) return
-          ticking = true
-          try {
-            for (const { id } of await q(
-              "select id from fixtures where sample and id in ('sample-1','sample-2','sample-3') and updated<=$1",
-              [Date.now() - interval],
-            )) {
-              const f = await db.transaction(async (tx) => {
-                const row = await fixture(tx, id, true)
-                if (Date.now() - row.updated < interval) return
-                const seq = (row.board.deliveries.at(-1)?.id ?? 0) + 1
-                if (row.board.status === 'completed') {
-                  await tx(
-                    "insert into sample_archive select $1,(d->>'id')::int,d from jsonb_array_elements($2::jsonb) d on conflict do nothing",
-                    [id, JSON.stringify(row.board.deliveries)],
-                  )
-                  row.board = { ...blank(row.setup), loop: (row.board.loop ?? 1) + 1 }
-                  applyEvent(row.board, row.setup, { id: 0, cmd: { kind: 'start' }, at: Date.now() })
-                }
-                cycle(row.board, row.setup, Date.now(), seq)
-                await settle(tx, row)
-                row.version++
-                row.updated = Date.now()
-                await tx('update fixtures set board=$1,version=$2,updated=$3 where id=$4', [
-                  JSON.stringify(row.board),
-                  row.version,
-                  row.updated,
-                  id,
-                ])
-                return row
-              })
-              if (f) {
-                await announce(f, 'sample')
-                if (f.board.deliveries.at(-1)!.num % 6 === 0) await publishRanks(bus, q, f)
+  const compact = process.env.COMPACT_CLOUD === 'true'
+  let slot = 0
+  const timer = interval
+    ? setInterval(async () => {
+        if (ticking) return
+        ticking = true
+        try {
+          // Stagger extra rooms on the small cloud instance. The primary demo has its own clock.
+          const due = compact
+            ? [{ id: 'sample-' + (1 + (slot++ % 3)) }]
+            : await q(
+                "select id from fixtures where sample and id in ('sample-1','sample-2','sample-3') and updated<=$1",
+                [Date.now() - interval],
+              )
+          for (const { id } of due) {
+            const f = await db.transaction(async (tx) => {
+              const row = await fixture(tx, id, true)
+              if (!row.sample || Date.now() - row.updated < interval) return
+              const seq = (row.board.deliveries.at(-1)?.id ?? 0) + 1
+              if (row.board.status === 'completed') {
+                await archiveSample(tx, id, row.board.deliveries)
+                row.board = { ...blank(row.setup), loop: (row.board.loop ?? 1) + 1 }
+                applyEvent(row.board, row.setup, { id: 0, cmd: { kind: 'start' }, at: Date.now() })
               }
+              cycle(row.board, row.setup, Date.now(), seq)
+              await settle(tx, row)
+              row.version++
+              row.updated = Date.now()
+              await tx('update fixtures set board=$1,version=$2,updated=$3 where id=$4', [
+                JSON.stringify(row.board),
+                row.version,
+                row.updated,
+                id,
+              ])
+              return row
+            })
+            if (f) {
+              await announce(f, 'sample')
+              if (f.board.deliveries.at(-1)!.num % 6 === 0) await publishRanks(bus, q, f)
             }
-          } catch {
-            console.warn('Sample update deferred')
-          } finally {
-            ticking = false
           }
-        }, interval)
-      : null
+        } catch {
+          console.warn('Sample update deferred')
+        } finally {
+          ticking = false
+        }
+      }, interval)
+    : null
   return () => {
     if (timer) clearInterval(timer)
   }

@@ -125,7 +125,7 @@ try {
   await shot(page, 'fielder')
   await click('Record delivery')
   await fan.locator('.latest p', { hasText: 'caught by Josh Inglis' }).waitFor()
-  await fan.waitForTimeout(1150)
+  await fan.waitForTimeout(1550)
   await shot(fan, 'catch')
   await click('Undo')
   await page.locator('.runs4:enabled').waitFor()

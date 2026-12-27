@@ -2,8 +2,7 @@ name: Check live Krikbuzz release
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: [.github/workflows/live-check.yml]
+    branches: [release]
 permissions:
   contents: read
 concurrency:
@@ -11,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   public:
-    if: github.repository == 'Shivansh2985/Accio_Hackathon' && github.ref == 'refs/heads/main'
+    if: github.repository == 'Shivansh2985/Accio_Hackathon' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release')
     runs-on: ubuntu-latest
     timeout-minutes: 16
     env:

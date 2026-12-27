@@ -45,13 +45,14 @@ export function useLive() {
   const [status, setStatus] = useState('Connecting')
   const [slow, setSlow] = useState(false)
   const [freshSeq, mark] = useState<number | null>(null)
-  const { quiet, limited } = useConditions()
-  const motion = status === 'Live' && !quiet && !slow
+  const { quiet, limited, effects } = useConditions()
+  const motion = status === 'Live' && !quiet
   useEffect(() => {
     if (!motion) mark(null)
     document.documentElement.dataset.motion = motion ? 'on' : 'off'
+    document.documentElement.dataset.effects = effects
     document.documentElement.dataset.scenery = status === 'Live' && !limited && !slow ? 'on' : 'off'
-  }, [motion, limited, slow, status])
+  }, [motion, limited, slow, status, effects])
   // Coalesce disk writes so rendering scores is never gated on localStorage.
   useEffect(() => {
     if (!data) return
@@ -166,7 +167,7 @@ export function useLive() {
               const timely = clock.accept(msg.timestamp)
               setSlow(clock.slow)
               mark(
-                timely && !document.hidden && document.documentElement.dataset.motion === 'on'
+                timely && !document.hidden && document.documentElement.dataset.effects !== 'off'
                   ? msg.seq
                   : null,
               )

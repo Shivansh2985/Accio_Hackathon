@@ -1,4 +1,4 @@
-import { Burst } from './burst'
+import { Burst, EffectSettings } from './burst'
 import { memo, useState, useRef } from 'react'
 import {
   ChevronDown,
@@ -175,6 +175,7 @@ export function Banner({
               </span>
             </>
           )}
+          {status === 'Live' && <EffectSettings />}
         </div>
         <div className="scores">
           {teams.map((team, i) => {

@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { constrained, DeliveryTiming } from '../web/network.ts'
+import { constrained, DeliveryTiming, effectLevel } from '../web/network.ts'
 import { applyBall, initial } from '../shared/game.ts'
 
-test('Data Saver and slow network hints suppress motion', () => {
+test('Data Saver and slow network hints limit scenery', () => {
   assert(!constrained())
   assert(!constrained({ effectiveType: '4g', downlink: 8, rtt: 75 }))
   for (const hint of [
@@ -15,6 +15,15 @@ test('Data Saver and slow network hints suppress motion', () => {
     { rtt: 410 },
   ])
     assert(constrained(hint))
+})
+test('adaptive celebrations respect accessibility and data limits even in full mode', () => {
+  assert.equal(effectLevel(undefined, 'auto', false), 'full')
+  assert.equal(effectLevel({ effectiveType: '3g' }, 'auto', false), 'light')
+  assert.equal(effectLevel({ rtt: 500 }, 'full', false), 'full')
+  assert.equal(effectLevel({ saveData: true }, 'full', false), 'off')
+  assert.equal(effectLevel({ effectiveType: '2g' }, 'full', false), 'off')
+  assert.equal(effectLevel(undefined, 'full', true), 'off')
+  assert.equal(effectLevel(undefined, 'off', false), 'off')
 })
 test('suppress replay, slow handshakes, lag and bursts, then resume after two timely balls', () => {
   const clock = new DeliveryTiming()

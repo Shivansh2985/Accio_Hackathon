@@ -3,7 +3,7 @@ import type { Session } from './data'
 import { nextHosted } from '../shared/host'
 import type { Chat, Leader } from '../shared/game'
 import { MessagesSquare, Target, Sparkles, Trophy, Table2 } from 'lucide-react'
-import { Burst } from './burst'
+import { Burst, EffectSettings } from './burst'
 import { bannerFor } from '../shared/host'
 import { useEffect, useState, useRef } from 'react'
 import { ArrowUp, Radio } from 'lucide-react'
@@ -256,17 +256,18 @@ export default function Hosted({
     [issue, fail] = useState(''),
     [tab, select] = useState('Live'),
     [fresh, mark] = useState(0)
-  const { quiet, limited } = useConditions()
+  const { quiet, limited, effects } = useConditions()
   const [reset, resetFeed] = useState(0)
   const [slow, lag] = useState(false)
   useEffect(() => {
+    document.documentElement.dataset.effects = effects
     document.documentElement.dataset.scenery = online && !limited && !slow ? 'on' : 'off'
-    document.documentElement.dataset.motion = online && !quiet && !slow ? 'on' : 'off'
+    document.documentElement.dataset.motion = online && !quiet ? 'on' : 'off'
     if (!online || quiet) mark(0)
     return () => {
       document.documentElement.dataset.motion = 'off'
     }
-  }, [quiet, online, slow, limited])
+  }, [quiet, online, slow, limited, effects])
   useEffect(() => {
     let active = true,
       latest: Fixture | null = read(key)
@@ -340,10 +341,10 @@ export default function Hosted({
             ? [msg.latest]
             : prev
         const play =
-          more &&
+          (more || (msg.count === 1 && prev.length > 1 && msg.latest?.id > (prev.at(-1)?.id ?? 0))) &&
           clock.accept(msg.updated) &&
           !document.hidden &&
-          document.documentElement.dataset.motion === 'on'
+          document.documentElement.dataset.effects !== 'off'
         lag(clock.slow)
         mark(play ? msg.version : 0)
         replace({

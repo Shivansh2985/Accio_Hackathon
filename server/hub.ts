@@ -1,5 +1,5 @@
 import type { Ball, State } from '../shared/game.ts'
-import { pageBalls } from './history.ts'
+import { pageBalls, samplePage } from './history.ts'
 import { wireBall } from '../shared/host.ts'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createClient } from 'redis'
@@ -153,13 +153,10 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
             const balls = fixture.board.deliveries
             if (fixture.sample && last < (balls[0]?.id ?? 0) - 1) {
               while (ws.readyState === WebSocket.OPEN) {
-                const past = await q(
-                  'select detail from sample_archive where match_id=$1 and seq>$2 and seq<$3 order by seq limit 100',
-                  [room, last, balls[0].id],
-                )
+                const past = await samplePage(q, room, last, balls[0].id)
                 if (!past.length) break
-                for (const row of past) {
-                  const evt = wireBall(room, row.detail)
+                for (const delivery of past) {
+                  const evt = wireBall(room, delivery)
                   send(evt, JSON.stringify(evt))
                 }
                 while (ws.bufferedAmount > 256000 && ws.readyState === WebSocket.OPEN)

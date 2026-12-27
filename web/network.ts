@@ -13,12 +13,39 @@ export function constrained(info?: Hints) {
     (info.downlink ?? Infinity) < 1.5
   )
 }
-function readConditions() {
-  const limited = constrained(connection()) || !navigator.onLine
-  return {
-    limited,
-    quiet: limited || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches,
+type Choice = 'auto' | 'full' | 'off'
+let selection: Choice = 'auto'
+try {
+  const saved = localStorage.getItem('matchEffects')
+  if (saved === 'full' || saved === 'off') selection = saved
+} catch {
+  /* Storage is optional. */
+}
+export function setEffects(choice: Choice) {
+  selection = choice
+  try {
+    localStorage.setItem('matchEffects', choice)
+  } catch {
+    /* current tab only */
   }
+  window.dispatchEvent(new Event('effects-change'))
+}
+export function effectLevel(info: Hints | undefined, choice: Choice, blocked: boolean) {
+  if (
+    blocked ||
+    choice === 'off' ||
+    info?.saveData ||
+    ['slow-2g', '2g'].includes(info?.effectiveType ?? '')
+  )
+    return 'off'
+  return choice === 'auto' && constrained(info) ? 'light' : 'full'
+}
+function readConditions() {
+  const info = connection()
+  const limited = constrained(info) || !navigator.onLine
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const effects = effectLevel(info, selection, document.hidden || !navigator.onLine || reduced)
+  return { limited, quiet: effects === 'off', effects, selection, reduced }
 }
 export function useConditions() {
   const [conditions, set] = useState(readConditions)
@@ -28,12 +55,14 @@ export function useConditions() {
       motion = matchMedia('(prefers-reduced-motion: reduce)')
     info?.addEventListener('change', refresh)
     motion.addEventListener('change', refresh)
+    window.addEventListener('effects-change', refresh)
     window.addEventListener('online', refresh)
     window.addEventListener('offline', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       info?.removeEventListener('change', refresh)
       motion.removeEventListener('change', refresh)
+      window.removeEventListener('effects-change', refresh)
       window.removeEventListener('online', refresh)
       window.removeEventListener('offline', refresh)
       document.removeEventListener('visibilitychange', refresh)
@@ -52,6 +81,8 @@ export class DeliveryTiming {
   ready = false
   slow = false
   sync(elapsed: number, serverTime: number, now = Date.now()) {
+    this.previous = 0
+    this.timely = 0
     this.syncedAt = serverTime
     this.ready = true
     this.offset = now - serverTime
