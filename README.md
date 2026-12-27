@@ -102,7 +102,7 @@ Invalid input returns 400, missing auth 401, forbidden roles 403, missing routes
 
 ## Walkthrough
 
-**How does a fan catch up?** Connect to `/ws?matchId=demo&since=42`. No cursor returns the most recent 12 balls. An explicit zero replays history. The hub subscribes the socket before reading the database watermark, buffers new events, streams committed deliveries through that watermark in 256-row chunks, sends a snapshot, then drains buffered events while dropping duplicate sequences. A gap triggers reconnection. The client caches its last state, reconnects with jitter and refreshes the scorecard. The full HTTP replay endpoint is available independently.
+**How does a fan catch up?** Connect to `/ws?matchId=demo&since=42`. No cursor returns the most recent 12 balls. An explicit zero replays history. The hub subscribes the socket before checking the committed watermark, buffers new events, streams committed deliveries through that watermark in 256-row chunks, sends a snapshot, then drains buffered events while dropping duplicate sequences. A gap triggers reconnection. The client caches its last state, reconnects with jitter and refreshes the scorecard. Single-instance hubs cache up to 256 committed balls for short reconnects and retrieve older history from the database. The full HTTP replay endpoint is available independently.
 
 A `ball` event has `type`, `seq`, `timestamp` in Unix milliseconds, innings, over, ballInOver, batter and bowler names, bat runs, extras, legal flag, optional wicket, score and commentary. Other types are `snapshot` (state), `commentary` (ballSeq and text), `chat`, `leaderboard` and `summary`. The hub pings every 25 seconds and disconnects clients with over 1 MiB pending.
 

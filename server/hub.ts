@@ -1,3 +1,4 @@
+import type { Ball, State } from '../shared/game.ts'
 import { pageBalls } from './history.ts'
 import { wireBall } from '../shared/host.ts'
 import { WebSocketServer, WebSocket } from 'ws'
@@ -27,8 +28,30 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
       for (const ws of wss.clients) ws.close(1012)
     })
   }
+  // Serve short reconnects from committed broadcasts on a single node. Cold starts,
+  // large gaps and Redis deployments still read the durable history.
+  let current: State | undefined,
+    expires = 0
+  const recent = new Map<number, Ball>()
+  function remember(event: any) {
+    if ((event.matchId ?? 'demo') !== 'demo') return
+    if (event.type === 'ball') {
+      if (current && current.seq + 1 !== event.seq) recent.clear()
+      recent.set(event.seq, event)
+      if (recent.size > 256) recent.delete(recent.keys().next().value!)
+    } else if (event.type === 'snapshot') {
+      current = event.state
+      expires = Date.now() + 3100
+    } else if (event.type === 'commentary') {
+      const b = recent.get(event.ballSeq)
+      if (b) recent.set(b.seq, { ...b, commentary: event.text })
+    } else if (event.type === 'summary') {
+      expires = 0
+    }
+  }
   const publish = (event: any) => {
     if (redis) return redis.publish(channel, JSON.stringify(event))
+    remember(event)
     emit(event)
   }
   // In-process sliding window, or the same window implemented atomically across hubs.
@@ -170,14 +193,21 @@ export async function hub(server: Server, q: Query, redisUrl?: string) {
           buffering = false
           return
         }
-        const state = await snapshot(q)
+        const state = current && Date.now() < expires ? current : await snapshot(q)
         if (since === null) last = Math.max(0, state.seq - 12)
         if (last > state.seq) {
           ws.close(1008, 'Invalid cursor')
           return
         }
         while (last < state.seq && ws.readyState === WebSocket.OPEN) {
-          const rows = await pageBalls(q, last, Math.min(last + 256, state.seq))
+          const end = Math.min(last + 256, state.seq)
+          const cached: Ball[] = []
+          for (let seq = last + 1; seq <= end; seq++) {
+            const b = recent.get(seq)
+            if (!b) break
+            cached.push(b)
+          }
+          const rows = cached.length === end - last ? cached : await pageBalls(q, last, end)
           if (!rows.length) {
             ws.close(1012)
             return

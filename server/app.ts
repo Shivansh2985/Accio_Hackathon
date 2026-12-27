@@ -358,30 +358,46 @@ export async function build(cfg: Config) {
     return { ok: true }
   })
   async function bowl(manual = true, outcome?: Outcome) {
-    const delivery = await db.transaction(async (query) => {
-      const [row] = await query(
-        "SELECT state FROM matches WHERE id='demo' AND last_tick <= $1 FOR UPDATE",
-        [manual ? Number.MAX_SAFE_INTEGER : Date.now() - cfg.interval],
-      )
-      if (!row) return
-      const old: State = row.state
+    // The conditional UPDATE acquires the same row lock used by prediction writers.
+    // A stale proposal (another scorer, replica or innings summary) writes nothing.
+    // PostgreSQL commits the delivery, score and settlement in one round trip.
+    let delivery
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const old = await snapshot(q)
       const now = Date.now()
       const { ball, state } = applyBall(old, outcome ?? simulate(old), now)
       ball.commentary = lines(ball)[ball.seq % 3]
-      await query('INSERT INTO balls VALUES($1,$2)', [ball.seq, JSON.stringify(ball)])
-      await query("UPDATE matches SET state=$1,last_tick=$2 WHERE id='demo'", [
-        JSON.stringify(state),
-        now,
-      ])
-      if (ball.overEnd) {
-        const runs = state.cards.at(-1)!.overRuns.at(-1)!
-        await query(
-          `UPDATE predictions SET points=CASE bucket WHEN '0-5' THEN $4::int WHEN '6-10' THEN $5::int ELSE $6::int END WHERE loop=$1 AND innings=$2 AND over_no=$3 AND points IS NULL`,
-          [ball.loop, ball.innings, ball.over, ...buckets.map((b) => points(runs, b))],
-        )
+      const runs = state.cards.at(-1)!.overRuns.at(-1)!
+      const saved = await q(
+        `WITH advanced AS (
+           UPDATE matches SET state=$1,last_tick=$2
+           WHERE id='demo' AND state=$3::jsonb AND last_tick <= $4 RETURNING id
+         ), settled AS (
+           UPDATE predictions SET points=CASE bucket WHEN '0-5' THEN $5::int WHEN '6-10' THEN $6::int ELSE $7::int END
+           FROM advanced WHERE $8::boolean AND loop=$9 AND innings=$10 AND over_no=$11 AND points IS NULL
+         )
+         INSERT INTO balls(seq,ball) SELECT $12::bigint,$13::jsonb FROM advanced RETURNING seq`,
+        [
+          JSON.stringify(state),
+          now,
+          JSON.stringify(old),
+          manual ? Number.MAX_SAFE_INTEGER : now - cfg.interval,
+          ...buckets.map((b) => points(runs, b)),
+          ball.overEnd,
+          ball.loop,
+          ball.innings,
+          ball.over,
+          ball.seq,
+          JSON.stringify(ball),
+        ],
+      )
+      if (saved.length) {
+        delivery = { state, ball }
+        break
       }
-      return { state, ball }
-    })
+      if (!manual) return
+    }
+    if (manual && !delivery) fail(409, 'The score changed. Please retry.')
     if (!delivery) return
     const { state, ball } = delivery
     await bus.publish(ball)
