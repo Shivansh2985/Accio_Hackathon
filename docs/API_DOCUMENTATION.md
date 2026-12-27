@@ -6,7 +6,7 @@ Use JSON and an Authorization header containing `Bearer <token>` for protected r
 |---|---|
 | GET /api/schedule | Public list of discovery cards including demos |
 | GET /api/matches/:id | Public hosted fixture with setup, board, version and updated time |
-| GET /api/matches/:id/balls?since=0 | Hosted active deliveries with event IDs above the cursor and current version. Re-fetch the board to see deletions |
+| GET /api/matches/:id/balls?since=0 | Delivery events above the exclusive cursor and the current version. Sample rooms include completed loops from the archive. Re-fetch the board to see deletions |
 | GET, POST /api/matches/:id/predictions | Signed-in history and `{innings,over,bucket}` pick. Use the snapshot's nextOver. Optional loop guards against rollover |
 | GET /api/matches/:id/leaderboard | Public top 20 for this match |
 | GET, POST /api/matches/:id/chat | Public latest 60 messages. Signed-in writes send `{text}` |
@@ -39,7 +39,7 @@ The [shared types](../shared/host.ts) define Setup, Command, Delivery and Board.
 {"expected":4,"key":"171cc1d8-e37a-48af-8b71-c1e0c5521f7e","action":"undo","target":1}
 ```
 
-An edit target is the original record ID. An undo target counts active operations, including player selections. On 409 read current state and reconcile before resubmitting. Invalid rules return 400. Authentication and role errors return 401 or 403. Private public-route lookups return 404. Moderation and rate limits return 422 and 429.
+An edit target is the original record ID. An undo target counts active operations, including player selections. On 409 read current state and reconcile before resubmitting. Invalid rules return 400. Authentication and role errors return 401 or 403. Public requests for drafts return 404. Moderation and rate limits return 422 and 429.
 
 ## Socket protocol
 

@@ -1,163 +1,258 @@
 # Krikbuzz Live
 
-A mobile-first cricket match centre and scoring PWA. The same Node process serves React, Fastify and WebSockets. Four simulated live matches are labeled Demo. Administrators can independently publish and score their own fixtures. Simulated teams, venues and results are illustrative.
+[**Open the match centre**](https://kricbuzz-sport.hostless.app/) · [India vs Australia](https://kricbuzz-sport.hostless.app/#/match/demo) · [Scoring workspace](https://kricbuzz-sport.hostless.app/#/admin) · [Admin analytics](https://kricbuzz-sport.hostless.app/#/admin/analytics)
 
-[Phase verification and screenshots](docs/reports/README.md) · [Architecture](ARCHITECTURE.md) · [Submission checklist and test results](docs/reports/SUBMISSION_READINESS.md) · [Roadmap](docs/IMPLEMENTATION_ROADMAP.md) · [Database](docs/DATABASE_SCHEMA.md) · [API](docs/API_DOCUMENTATION.md) · [Scoring](docs/SCORING_ENGINE.md) · [AI](docs/AI_COMMENTARY.md) · [Security](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT_GUIDE.md)
+A mobile-first cricket PWA for following a match, scoring your own fixture and asking questions about play. The simulator and the scoring console both publish a score and short call immediately. An asynchronous worker can add an explanation to the same delivery. All demo scores, players in city fixtures and results are illustrative.
 
-## Live release
+[Try it](#try-it) · [Run locally](#run-locally) · [Design](#high-level-design) · [Security](#low-level-design-and-security) · [API](#contract) · [AI](#ai-usage-log) · [Deployment](#deployment) · [Verification](#verification) · [Architecture details](ARCHITECTURE.md)
 
-[Fan website](https://kricbuzz-sport.hostless.app/) · [Live demo](https://kricbuzz-sport.hostless.app/#/match/demo) · [Admin analytics](https://kricbuzz-sport.hostless.app/#/admin/analytics) · [Public smoke test](https://github.com/Shivansh2985/Accio_Hackathon/actions/workflows/live-check.yml)
+![Four simulated live matches with individual stadium and cricket backgrounds](docs/screenshots/release/live-matches.png)
 
-The public deployment uses the compact model. Admin analytics requires an authorized account. The public smoke test runs the existing 50-socket check against the exact deployed release from a GitHub runner. It can be launched manually. Latency is network-dependent and the strict one-second ceiling has failed in some internet runs.
+## Try it
 
-## Release guide
+### Follow a match
 
-[Deployment approval plan, four private inputs and CI/CD](docs/NO_CARD_CLOUD.md) · [Score sync, AI and release evidence](docs/reports/LIVE_RELIABILITY.md)
+1. Open **Matches**. Filter by tournament or format, or search by team, code or venue. **All** includes scheduled and completed fixtures. No account is required to watch.
+2. Open a live card. The score, batters, bowler and latest delivery stay together. Scroll through older commentary and use **Jump to latest** when ready. **Scorecard** switches between sides and innings.
+3. Tap the sparkles **Effects** button on the score panel. Try **Four**, **Six** or **Wicket** under Preview. These local previews send no scoring command. **Auto** adapts to the connection, **Full** adds a larger spray, and **Off** disables motion. The browser remembers the choice.
+4. Open **Ask** and try “Who is the top scorer?” or “What happened on the last ball?” Voice input is available in supporting browsers. On the main demo, the bell controls wicket notifications.
+5. Sign up to post in **Fan chat** or choose a runs bucket in **Predict**. The first delivery locks the over, even a wide. After six legal balls the exact bucket earns 10 points, an adjacent bucket earns 3 and the other earns 0. Extras count. Check the live leaderboard.
 
-Fill the first four fields in the private .env and run `node test/deploy-check.mjs` for an offline check. Keep the hosting token out of the runtime environment.
+| Match | Format | Behaviour | Background |
+|---|---|---|---|
+| [India vs Australia](https://kricbuzz-sport.hostless.app/#/match/demo) | T20 | Primary looping demo, 2.5 s target per ball | Floodlights |
+| [Mumbai vs Pune](https://kricbuzz-sport.hostless.app/#/match/sample-1) | T10 | Looping simulation | Golden hour |
+| [Delhi vs Jaipur](https://kricbuzz-sport.hostless.app/#/match/sample-2) | T20 | Looping simulation | Red ball |
+| [Chennai vs Kolkata](https://kricbuzz-sport.hostless.app/#/match/sample-3) | ODI | Looping simulation | Night strike |
+| [Bengaluru vs Hyderabad](https://kricbuzz-sport.hostless.app/#/match/sample-4) | T20 | Scheduled example | Red ball |
+| [Indore vs Surat](https://kricbuzz-sport.hostless.app/#/match/sample-5) | T10 | Completed example | Golden hour |
 
-The regular local profile includes all simulators. The smaller [cloud profile](Dockerfile.cloud) runs the required always-live demo and user fixtures with external PostgreSQL, one app instance, a smaller model and compressed history. The checked-in workflow verifies main. Promotion requires manual selection or enabling AUTO_RELEASE. The hosting dashboard must be connected first.
+The compact cloud profile advances one extra room per tick in rotation, roughly every 7.5 seconds per extra game. The main `demo` has its own timer. The scheduled fixture illustrates the pre-match view and stays in that state.
+
+**Live captures on mobile** · Chrome reported 3G. These are fresh simulator deliveries in Auto mode. The numbers identify the stored ball sequence.
+
+| Four · 10439 | Six · 10441 | Wicket · 10473 |
+|---|---|---|
+| ![Four by Tim David](docs/screenshots/release/four.png) | ![Six by Tim David](docs/screenshots/release/six.png) | ![Mitchell Starc bowls Rohit Sharma](docs/screenshots/release/wicket.png) |
+
+### Publish and score
+
+1. A global admin opens **New match**. Choose two sides from the editable player library or create teams. Filter by Batter, Bowler, Allrounder or Keeper. Swap starters and reserves, then confirm the playing sides.
+2. Choose T10, T20, ODI, Test, Custom or Gully. Review the venue, time, rules, toss, openers, first bowler, banner and commentary provider. Save a private draft or publish and share **Open fan view**.
+3. Start play and record runs, extras or dismissals. The console prioritizes bowlers and lets the scorer search for the catcher or run-out fielder. A manual note overrides automatic commentary. Assign match-specific staff as needed.
+4. Use **Edit** or **Undo** to correct play. The server replays affected operations, checks subsequent events, recalculates settled predictions and broadcasts the corrected board. [Scoring guide and limitations](docs/SCORING_ENGINE.md)
+5. In [Analytics](https://kricbuzz-sport.hostless.app/#/admin/analytics), filter by match and date. Inspect traffic, devices, engagement, delivery delay and commentary provider outcomes. The export is for authorized admins. Visit metrics are estimates and can be disabled by visitors.
 
 ## Run locally
 
-Use Node 24, npm and a supported native inference platform. Tested on macOS arm64 with Node 24.1. From a fresh checkout run
+Use Node.js 24 and npm. From a fresh checkout run the following commands. Keep an existing private `.env` intact.
 
 ```sh
 npm ci --ignore-scripts
+cp -n .env.example .env
 npm run setup
 npm start
 ```
 
-Open [the match centre](http://127.0.0.1:3000). In an already prepared workspace, just use `npm start`. Stop with Ctrl+C. Run `npm run build` and restart after web changes. The server serves only the built frontend. Local startup creates the schema and seeds 76 simulated deliveries, then bowls roughly every 2.5 seconds. Sequence numbers persist across restarts and match loops.
+Open [localhost](http://127.0.0.1:3000). Setup downloads and verifies the local model files, about 575 MiB, then builds the frontend and offline cache. The default database is PGlite in `.data/pg`. New databases start with 76 simulated balls plus the sample fixtures. Stop with Ctrl+C. Rebuild after client changes.
 
-The first setup fetches roughly 575 MiB of model weights and a tokenizer, checks new downloads against SHA-256 digests and builds the app. It uses prebuilt npm dependencies. Models, local database, generated keys and test screenshots stay under ignored `.data/`. No paid API or account is required. Use `npm run build` and `AI_DISABLED=true npm start` for deterministic fallback mode without model downloads. Wait for the model-ready message to exercise local inference.
+For a smaller local installation skip `npm run setup`, run `npm run build`, then `AI_DISABLED=true npm start`. This uses deterministic text and rule checks. No model download or external provider account is needed for this mode.
 
-Sign up with a display name, email and password of at least eight characters. Fan chat and predictions require sign-in. The public demo also allows guests to ask questions, view chat, scores and rankings. Open the trophy for rankings and the bell for optional wicket alerts. A microphone appears in browsers with speech recognition. Check the scorecard tab for an innings summary and three highlights after an innings completes.
+### Test logins
 
-## Test logins
+Run `npm run review` after setup and open [the isolated review server](http://127.0.0.1:3100). Use `fan@example.test` and `admin@example.test` with the temporary passwords printed by that command. Open separate browser profiles to score and watch simultaneously. Stopping the process discards the in-memory review data. These accounts have no access to the public site.
 
-Visit the demo as a guest to view live scores, read chat or ask a question. To try both roles after setup, run `npm run review`. Open [the isolated review app](http://127.0.0.1:3100) and sign in as `fan@example.test` or `admin@example.test` with the temporary passwords printed in that terminal. Use separate browser profiles for both roles. Ctrl+C discards the accounts and all review matches. This loopback-only mode uses an in-memory database and local AI. The normal server never seeds these logins.
-
-For persistent local testing, configure the admin variables below **before** starting and create a fan through signup. No shared admin password is published.
+For a persistent local admin set `ADMIN_EMAIL` and `ADMIN_PASSWORD` privately before startup. Fans register through signup with a display name, email and password of 8–128 characters. The seed refreshes an existing admin password on startup and never promotes an existing fan.
 
 ## Feature status
 
-| Requirement | Implemented and exercised locally |
+| Scope | Working behaviour | Verification |
+|---|---|---|
+| M1 · Auth | Fan accounts, admin and match-specific roles | Signup, login, forbidden calls and draft isolation |
+| M2–M3 · Live scoring | Persistent deliveries, scorecards, reconnect and ordered replay | Contract, restart, archive, cluster and public socket tests |
+| M4 · Predictions | One pick per open over, 10/3/0 scoring and live ranks | Duplicate, late and corrected picks |
+| M5 · Chat | Per-match broadcast, moderation and sliding limits | Two-browser delivery, abuse and rate-limit checks |
+| M6 · AI | Immediate call, optional asynchronous expansion and grounded questions | Local model, refusal cases and mocked Gemini responses |
+| M7 · UX | Sticky score, adaptive effects, keyboard navigation and offline states | Chrome viewport and network tests |
+| G1–G2 | Redis fan-out and demo innings summary with three highlights | Two local instances and local inference. The public deployment uses one instance. |
+| Bonus | Offline scorecard, wicket push and speech input | Offline reload tested. Push and speech depend on permissions and device support. |
+
+## High-level design
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    F[Fan PWA]
+    S[Scoring console]
+    C[Cached shell and last score]
+    F <--> C
+  end
+  subgraph App["Node 24 on Hostless"]
+    A[Fastify API and static files]
+    P[Rules and match transactions]
+    T[Demo timers]
+    H[WebSocket hub]
+    Q[Bounded commentary queue]
+    W[Local model process]
+    A --> P
+    T --> P
+    P -->|after commit| H
+    P -->|after commit| Q
+    Q --> W
+    A -->|Ask and moderation| W
+    Q -->|validated text| H
+  end
+  F -->|HTTPS| A
+  S -->|Bearer and revision| A
+  H -->|WSS| F
+  P <--> D[(Aiven PostgreSQL)]
+  H -->|replay| D
+  Q -->|conditional patch| D
+  Q -.->|optional selector| G[Gemini]
+  H <--> R[(Optional Redis)]
+```
+
+The cloud app serves React, the API and WebSockets from one origin. PostgreSQL holds the official score and replay history. A laptop can be offline while the service runs. The single-instance deployment uses an in-process event bus. Two or more instances need a shared database, Redis for committed broadcasts and limits, and identical signing and push keys.
+
+**Score path.** The simulator conditionally updates the current match, inserts the ball and settles any completed over in one database statement. A manual score instead locks its fixture and commits an event plus updated projections. Both publish after commit. Lobby cards receive compact listings. Fans receive room-specific deliveries. The client uses sequence numbers or revisions to reconcile the card, match view and persisted cache.
+
+**Reconnect path.** The fan sends its last applied `seq`. The hub subscribes first, buffers arrivals, reads a committed high-water mark and replays missing balls in order. It sends the current snapshot and drains buffered events, dropping duplicates. The demo closes on a gap so the client can resume. A hosted fixture also sends the current board to account for edited or removed deliveries. HTTP recovery can take several seconds when WebSockets are unavailable.
+
+**At 100,000 fans.** A 4 KB update every 2.5 seconds would require about 160 MB/s of outbound traffic before chat, framing and retries. Socket writes, event-loop pressure and connection memory are the first concerns. Shard gateways by region and room, transmit compact deltas, serve short replays from a shared cache and move AI jobs to independent workers. Keep one ordered writer per match and address write contention around prediction locks. This capacity has not been tested.
+
+## Low-level design and security
+
+| Boundary | Invariant and implementation |
 |---|---|
-| M1 | Fan signup, login, bearer sessions and server-side admin checks |
-| M2–M3 | Sequenced demo, stored scorecards, replay and 50-client fan-out. Hosted match revisions also reconcile corrections |
-| M4 | Predictions, first-delivery locks, unique picks, 10/3/0 scoring and live rankings |
-| M5 | Per-match chat, moderation, abuse rejection and shared per-user sliding limit |
-| M6 | Immediate verified commentary with asynchronous AI selection, supported stat questions and refusal of unknowns |
-| M7 | Responsive score and commentary, keyboard controls, loading, empty, offline and error states. Tested in Chrome viewport emulation |
-| G1–G2 | Two-node PostgreSQL and Redis test. Demo innings summary and three computed highlights |
-| Bonus | Offline scorecard tested. Demo wicket push and voice input implemented, physical-device delivery and microphone recognition still need verification |
+| Identity | [Fastify](server/app.ts) hashes passwords with Argon2id. Signed bearer JWTs expire after 12 hours. Protected calls load the user and role from storage. Signup always creates a fan. |
+| Access | Global admins publish matches, manage teams, view analytics and advance the demo. Match managers assign scorers and viewers. Scorers record permitted operations only for assigned matches. Public HTTP and socket reads exclude drafts. |
+| Delivery | [Demo rules](shared/game.ts) use a sequence across innings, loops and restarts. [Fixture rules](server/scoring.ts) separate runs, legal balls, strike, extras and wicket credit. Overs use quotient and remainder. Run rate is six times runs divided by legal balls, or zero before a legal ball. |
+| Safe retries | [Scoring API](server/hosted.ts) checks membership, request UUID and expected revision inside the transaction. Retry a lost response with the same UUID and payload. On conflict reload the current board. |
+| Predictions | [Hosted picks](server/fans.ts) are unique per fixture, user, loop, innings and over. Demo picks use the same key without fixture ID. The scoring write and pick check serialize on the same match. Incomplete overs remain unscored. |
+| Chat | Signed-in fans have five attempts in a rolling ten-second window. Rejected abuse returns 422. Excess attempts return 429. Only accepted messages persist and fan out. |
+| Storage | [History](server/history.ts) combines compressed blocks with recent rows. Sample loops archive before reset. Query cursors are validated and replay pages are bounded. [Full data model and failure handling](ARCHITECTURE.md) |
+| Privacy | Public sockets carry read-only data. Tokens in browser storage require protection from script injection and shared-device access. Use HTTPS, keep the CSP, clear shared-device data and never publish environment files, certificates, backups or logs containing credentials. |
 
-## Match centre and hosting
+### Motion, offline behaviour and accessibility
 
-- Open [Matches](http://127.0.0.1:3000/#/) for live, scheduled, featured and completed fixtures. Search by team or venue and filter by format or tournament.
-- Open [India vs Australia](http://127.0.0.1:3000/#/match/demo) for the continuous match with chat, predictions, rankings, Ask and wicket alerts. Scorecard includes overs, partnerships, statistics, lineups and match information.
-- Sign in with the seeded administrator at [Scoring workspace](http://127.0.0.1:3000/#/admin). Create teams or a new match, save a draft or publish, then start scoring. Use **View** for the public page. Staff permissions are match-specific.
-- After publication, **Open fan view** shows Live, Scorecard, Fan chat, Predict and Ask. Choose the batting team in Scorecard. Picks open before the first ball. The forecast starts after a legal ball when a future over is available. It is an estimate. Start the match and record a delivery in the console to see commentary. Pick a fielder on a catch, stumping or run-out for attribution. An optional scorer note overrides automatic commentary. For cloud commentary add GEMINI_API_KEY to .env, restart and select Gemini when creating the match. Keep the key private.
+The [network controller](web/network.ts) uses reported connectivity, reduced motion, tab visibility and observed socket timing. On 3G, RTT of at least 400 ms or downlink below 1.5 Mbps, Auto uses 12 particles instead of 40. Data Saver, 2G, offline mode, a hidden tab or reduced motion suppress effects even in Full. Delayed or bunched messages and catch-up deliveries do not trigger a celebration. After lag, two timely deliveries restore eligibility. Late AI text cannot trigger the effect twice.
 
-## Configuration
-
-Copy missing values from [the environment example](.env.example) into a private `.env`. Keep credentials out of source control.
-
-| Variable | Purpose |
-|---|---|
-| `HOST`, `PORT` | Default 127.0.0.1 and 3000. Bind to 0.0.0.0 inside a hosted service. |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seed an admin at startup. Reserve the address before opening signup. An existing fan is never upgraded by this process. |
-| `DATABASE_URL` | PostgreSQL connection string. Without this, a single process uses embedded Postgres via PGlite in `.data/pg`. |
-| `JWT_SECRET` | Shared random signing secret of at least 32 characters. Required for external PostgreSQL. A local key is generated otherwise. |
-| `REDIS_URL` | Shared event bus and sliding-window rate limits. Omit for single instance. |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Shared Web Push credentials and contact URI. Single-node demo generates keys. Provide a real contact for deployment. |
-| `SIM_INTERVAL_MS` | Default 2500, accepted range 100–2800. |
-| `MODEL_PATH`, `AI_DISABLED` | Qwen GGUF path and optional disable flag. Moderation files are under `.data/mod`. |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional server-only commentary for opted-in games. |
-| `GEMINI_DEMO`, `GEMINI_DEMO_LIMIT` | Optional demo selection, disabled by default. Limit applies to jobs per UTC day. A transient failure can retry once. |
-| `GEMINI_DIAGNOSTICS` | Log sanitized provider status locally. Analytics shows the most recent 50 jobs, filtered by provider, date and match. |
-| `COMPACT_CLOUD`, `PG_CA_BASE64` | Cloud container configuration and encoded PostgreSQL CA. Use the cloud guide. |
-| `LOG_REQUESTS` | Set true for structured response timing. |
+The service worker caches the app shell and four small banner images. Recent public scorecards are saved separately. The last score stays readable offline with a status label. Official scoring requires a connection. Keyboard controls, dialog labels and textual event calls retain the match information without animation. If a previously installed app still shows an older release, close its tabs and reopen the live URL.
 
 ## Contract
 
-Relative paths below use `/api/matches/:id`. Use `demo` for the always-live match or a published ID from the match list. The [extended API](docs/API_DOCUMENTATION.md) documents admin operations and hosted replay. Authenticated calls send `Authorization: Bearer <token>`. JSON errors contain `error.code` and `error.message`.
+Use JSON over HTTPS. For authenticated calls send `Authorization: Bearer <token>`. Replace `:id` with `demo` or a published ID. [Extended API and scoring request examples](docs/API_DOCUMENTATION.md)
 
-| Method and path | Input and result |
+| Method and path | Input or response |
 |---|---|
-| GET /api/version | Cloud source fingerprint or development |
-| GET /api/health | `{"status":"ok"}` |
-| POST /api/auth/signup | `{email,password,name}` → `{token,user}`, always a fan |
+| [GET /api/health](https://kricbuzz-sport.hostless.app/api/health) | `{"status":"ok"}` |
+| [GET /api/version](https://kricbuzz-sport.hostless.app/api/version) · GET /api/time | Source fingerprint and server time in milliseconds, respectively |
+| POST /api/auth/signup | `{email,password,name}` → `{token,user}` |
 | POST /api/auth/login | `{email,password}` → `{token,user}` |
-| GET /api/matches | `{matches:[...]}` |
-| GET /api/matches/demo | Score, innings, loop, seq, cards and `nextOver` |
-| GET /balls?since=42 | `{balls:[...]}` containing every delivery strictly after 42 in ascending order |
-| POST /predictions | Signed in. Send `{innings,over,bucket}`, optionally `loop`. Use the one-based `nextOver` from the snapshot. Buckets are `0-5`, `6-10`, `11+`. |
-| GET /predictions | Signed in. Recent picks and overall personal rank. |
-| GET /leaderboard | Top 20 by cumulative points across loops |
-| POST /chat | Signed in. `{text}`, 300 characters max. Five messages per rolling 10 seconds per fan. |
-| GET /chat | Up to 60 latest messages |
-| POST /ask | `{question}` → `{answer}`. Try “Who is the top scorer?”, “What happened last ball?” or “How many sixes?” |
-| POST /simulate | Admin only. Send `{}` to bowl immediately in demo. Manual fixtures use scoring commands and return 409 to simulation requests. |
-| GET /forecast | Hosted fixtures. Estimated next-over bucket with evidence and source when available |
-| GET /centre | Demo client bootstrap with snapshot, recent balls, chat, leaderboard and public push key |
-| POST /notifications | Demo push subscription, with optional `remove: true` to unsubscribe |
+| [GET /api/matches](https://kricbuzz-sport.hostless.app/api/matches) · [GET /api/schedule](https://kricbuzz-sport.hostless.app/api/schedule) | `{matches:[...]}` and public discovery cards, respectively |
+| GET /api/matches/:id | Current state including `seq` and `nextOver`. Hosted matches include board and version. |
+| GET /api/matches/:id/balls?since=42 | `{balls:[...]}` in ascending order, strictly after the cursor. Demo also accepts an exclusive `before`. |
+| GET /api/matches/demo/centre?limit=24 | Recent deliveries and initial match data for fast first paint |
+| GET, POST /api/matches/:id/predictions | Sign in. Read your picks or submit `{innings,over,bucket}` using the one-based `nextOver`. Include `loop` to guard rollover. Buckets are `0-5`, `6-10` and `11+`. |
+| GET /api/matches/:id/leaderboard | Top 20 by cumulative points for this room |
+| GET, POST /api/matches/:id/chat | Read up to 60 messages or sign in to send `{text}` of up to 300 characters |
+| POST /api/matches/:id/ask | `{question}` → `{answer}`, including a refusal for unsupported questions |
+| POST /api/matches/:id/simulate | Admin only. Advances `demo`. Other fixtures reject simulation. |
+| POST /api/matches/demo/notifications | Register or remove a browser push subscription |
+| WS /ws?matchId=demo&since=42 | `{"type":"ball","seq":43,...}` then further replay, snapshot and live events |
 
-Invalid input returns 400, missing auth 401, forbidden roles 403, missing routes 404, duplicate or locked picks 409, abuse 422 and rate limits 429. Passwords use Argon2id. Bearer JWTs expire after 12 hours, and the role is read from the database on protected calls.
+Omit `since` on a new demo socket for the last 12 balls. Explicit zero requests the full history. A hosted socket sends `ready` with a current fixture after replay. The `lobby` room sends compact fixture listings. Clients must process commentary patches separately from balls.
 
-## Walkthrough
-
-**How does a fan catch up?** Connect to `/ws?matchId=demo&since=42`. No cursor returns the most recent 12 balls. An explicit zero replays history. The hub subscribes the socket before checking the committed watermark, buffers new events, streams committed deliveries through that watermark in 256-row chunks, sends a snapshot, then drains buffered events while dropping duplicate sequences. A gap triggers reconnection. The client caches its last state, reconnects with jitter and refreshes the scorecard. Single-instance hubs cache up to 256 committed balls for short reconnects and retrieve older history from the database. The full HTTP replay endpoint is available independently.
-
-A `ball` event has `type`, `seq`, `timestamp` in Unix milliseconds, innings, over, ballInOver, batter and bowler names, bat runs, extras, legal flag, optional wicket, score and commentary. Other types are `snapshot` (state), `commentary` (ballSeq and text), `chat`, `leaderboard` and `summary`. The hub pings every 25 seconds and disconnects clients with over 1 MiB pending.
-
-**How do predictions stay fair?** The simulator locks the match row, computes a new immutable scorecard, stores the delivery, updates the cursor and awards points in one transaction before publishing. Prediction submissions lock that same row, check the next unopened over and enforce a unique fan, loop, innings and over key. Even an opening wide locks predictions. Six legal balls settle an over including extras. Exact picks earn 10, either neighbouring bucket earns 3 and other picks earn 0. An uncompleted over never scores.
-
-**How are AI answers grounded?** [Qwen2.5 0.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) runs via llama.cpp in a separate process. A grammar limits commentary to safe lines derived only from that delivery. The feed immediately has a deterministic line. Generated commentary replaces it asynchronously and is persisted. Summary options and three highlights come from the finished scorecard. For questions, code recognizes supported intents and players, uses constrained classification for ambiguous phrasing, and constructs every statistic from the database snapshot or last ball. Unknown names, predictions and unsupported questions return a refusal. The router intentionally supports a limited English vocabulary. It can decline valid paraphrases.
-
-Chat uses local word rules, the [quantized Toxic-BERT classifier](https://huggingface.co/Xenova/toxic-bert) and Qwen for borderline cases. Moderation is probabilistic, especially on slang and multilingual chat. No match questions or chat text are sent to a hosted model. Browser speech recognition may use its own network service.
-
-**What breaks first at 100,000 fans?** Outbound bandwidth and the single Node event loop are the likely first limits. Even a 4 KB snapshot sent to 100,000 viewers every 2.5 seconds consumes about 160 MB/s before balls, chat and protocol overhead. Send smaller deltas, coalesce snapshots, shard socket gateways behind a load balancer, maintain a hot replay cache, and scale inference independently. A burst of predictions would hit the shared match lock next. Use per-over gates and batched writes when scaling. Archive older partitions to keep replay affordable. This demo retains all deliveries, so disk use grows.
+Errors include `error.code` and `error.message`. Expect 400 for invalid input, 401 for missing or expired auth, 403 for insufficient privileges, 404 for unknown or private fixtures, 409 for conflicts or locked picks, 422 for abusive chat and 429 for throttling.
 
 ## AI usage log
 
-- Development assistance included Codex for implementation, debugging, tests and documentation. The built-in image generator produced [three stadium and cricket illustrations](docs/BANNERS.md). Review the code, tests and submission rules before making any authorship declaration.
-- Runtime inference uses local Qwen for supported language tasks, Toxic-BERT for chat and optional Gemini for English commentary on selected hosted matches. No Gemini key is bundled. The [AI guide](docs/AI_COMMENTARY.md) explains data sent, fallbacks and telemetry.
-- The [test report](docs/reports/SUBMISSION_READINESS.md) records local inference, a direct provider result and limitations. The application stores hosted delivery provider, latency, outcome and optional token count in `ai_usage_logs`.
+| Task | Inputs, output and safeguard |
+|---|---|
+| Delivery commentary | The server constructs factual alternatives from the delivery, named players, score and chase. Immediate text ships with the ball. The [writer](server/writer.ts) can select a longer call asynchronously. A provider may select only an approved alternative. Stale results after edits are discarded. Queue overload retains the immediate text. |
+| Ask the match | [Demo](server/ai.ts) and [fixture](server/fans.ts) handlers resolve supported questions against recorded facts. Application code renders the numbers. Unknown players, future outcomes and unsupported questions receive a refusal. English paraphrase coverage is limited. |
+| Forecast and summary | Hosted forecasts use recent scoring and match context, with a rate-based fallback. They are estimates and cannot award points. Completed demo innings get a summary and three calculated highlights. |
+| Moderation | The compact image combines word checks with a constrained local model verdict. The larger local profile adds Toxic-BERT. Slang, multilingual abuse and false positives remain practical limitations. |
+| Development | Codex assisted with implementation, debugging, tests, release work and documentation. OpenAI image generation produced the four cricket backgrounds. |
+
+The deployed profile uses [SmolLM2 135M](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF). Default local setup uses [Qwen2.5 0.5B](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) and [Toxic-BERT](https://huggingface.co/Xenova/toxic-bert). Extra city simulations use templates. [Analytics](https://kricbuzz-sport.hostless.app/#/admin/analytics) shows requested and final provider, latency, outcome and available token usage for recent commentary jobs.
+
+**Optional Gemini.** Configure `GEMINI_API_KEY` privately, restart, and select Gemini for an English manual match. [Gemini](https://ai.google.dev/api/generate-content) receives candidate calls with player names and match facts. Chat and Ask stay on the server. Browser speech recognition may use the device vendor’s service. `npm run gemini:smoke` contacts Google and can consume quota. The standard suite uses simulated provider responses. Demo Gemini defaults off. Its UTC daily job cap excludes manual matches. A retry can consume an additional call. [Check quota before enabling](https://ai.google.dev/gemini-api/docs/rate-limits).
+
+## Deployment
+
+**Live origin** · [https://kricbuzz-sport.hostless.app](https://kricbuzz-sport.hostless.app/)
+
+**Repository** · [main](https://github.com/Shivansh2985/Accio_Hackathon) · [deployed branch](https://github.com/Shivansh2985/Accio_Hackathon/tree/release) · [CI and promotion](.github/workflows/checks.yml) · [public verification](.github/workflows/live-check.yml)
+
+The $0 configuration uses one [Hostless Free](https://hostless.cloud/pricing) application and one [Aiven PostgreSQL](https://aiven.io/free-postgresql-database) database. [Dockerfile.cloud](Dockerfile.cloud) packages the production client, Node 24 and a pinned compact CPU model. [hostless.yaml](hostless.yaml) requests one replica, a maximum of 0.3 vCPU and 512 MiB RAM, and an HTTP health check every 30 seconds. The app needs no persistent container disk. Redis, Supabase, a purchased domain and a separate AI service are unnecessary for this profile. Provider quotas, network latency and uptime are external constraints. Recheck free capacity before creating services.
+
+### Fresh installation
+
+1. Create a dedicated PostgreSQL service near the application region. Download its project CA. Store the connection URI and CA path privately. Make a backup before using an existing database.
+2. On a new checkout copy [the environment template](.env.example) without overwriting existing settings. `node test/cloud-keys.mjs` creates a private `.data/cloud.env` once. Keep generated credentials stable across upgrades. Reserve the admin email before opening registration.
+3. Connect the repository to the hosting project. Point the service at the tested `release` branch, repository root, `Dockerfile.cloud` and port 3000. Allow HTTPS and WebSocket upgrades on `/ws`. Set runtime secrets in the host before starting. Keep extra workers, disks and preview deployments disabled for this budget.
+4. At startup the server applies schema changes, seeds missing data and opens the HTTP listener. Verify the revision, public score progression, sample cards, replay and private dashboard. The host checks `/api/health` for liveness. A healthy response alone cannot verify the simulator or the database.
+5. To replace the public origin, first verify domain ownership, DNS and TLS with the host. Update `LIVE_URL` and the public workflow target, then verify HTTPS and WSS on that origin. The working links here use the provider hostname.
+
+### Settings and secret handling
+
+| Private input or runtime variable | How it is used |
+|---|---|
+| `CLOUD_DATABASE_URL` → `DATABASE_URL` | PostgreSQL URI with encoded credentials. Remove the provider's `sslmode` query parameter when supplying the CA. |
+| `CLOUD_PG_CA_FILE` → `PG_CA_BASE64` | Base64 of the PEM certificate contents. The database client validates the server certificate. The host cannot read a laptop file path. |
+| `CLOUD_ADMIN_EMAIL`, `CLOUD_ADMIN_PASSWORD`, `CLOUD_JWT_SECRET` | Configure runtime names without `CLOUD_`. Use a unique random JWT secret of at least 32 characters. |
+| `CLOUD_VAPID_PUBLIC_KEY`, `CLOUD_VAPID_PRIVATE_KEY`, `CLOUD_VAPID_SUBJECT` | Configure matching `VAPID_*` runtime settings and a valid contact URI. Preserve the key pair for existing push subscriptions. |
+| `HOSTLESS_PROJECT`, `HOSTLESS_TOKEN` | Optional local control-plane inputs. The dashboard and normal Git-based upgrades need no token in the app. Revoke temporary deployment tokens after use. |
+| `HOST`, `PORT`, `SIM_INTERVAL_MS` | Local defaults `127.0.0.1`, `3000` and `2500`. The container binds to `0.0.0.0`. Accepted interval is 100–2800 ms. |
+| `COMPACT_CLOUD`, `MODEL_PATH`, `AI_DISABLED` | Cloud image sets compact mode and its model path. Set `AI_DISABLED=true` for deterministic fallback. |
+| `CLOUD_ENABLE_GEMINI`, `GEMINI_API_KEY`, `GEMINI_MODEL` | The optional bootstrap mapping includes the key only on opt-in. Keep it unset for the included model. |
+| `GEMINI_DEMO`, `GEMINI_DEMO_LIMIT`, `GEMINI_DIAGNOSTICS` | Default false, 10 jobs per UTC day and false. Diagnostics record sanitized status. |
+| `REDIS_URL`, `LOG_REQUESTS` | Shared event bus and limits for multiple nodes. Optional structured request timing. |
+
+The app ignores `CLOUD_*` and `HOSTLESS_*` in the local file. [The bootstrap checker](test/deploy-check.mjs) maps an allowlist of runtime settings. `node test/deploy-check.mjs` validates the optional API deployment inputs offline, including a temporary token. It does not configure the host. Never upload the entire `.env`. For dashboard setup, enter only the runtime variables. Do not rotate existing database or signing credentials on every build.
+
+### Updates and rollback
+
+1. Push a reviewed change to `main`. [GitHub Actions](https://github.com/Shivansh2985/Accio_Hackathon/actions/workflows/checks.yml) checks types, formatting, build, contracts, cluster failover, Chrome workflows and the resource-limited Docker image against disposable PostgreSQL.
+2. To promote through Actions, run **Krikbuzz checks and release** from `main` with `release` selected. The job checks that the tested SHA is still current before advancing `release`. Setting the repository variable `AUTO_RELEASE=true` opts into automatic promotion. A maintainer can also fast-forward `release` to the exact verified SHA. Avoid force pushes.
+3. Hostless follows pushes to `release`. The optional `LIVE_URL` variable enables the promotion workflow’s smoke job. A direct release push also triggers the [public socket workflow](https://github.com/Shivansh2985/Accio_Hackathon/actions/workflows/live-check.yml), which can be dispatched manually. Verify the deployed code fingerprint before measuring traffic.
+4. For a failed rollout, restore a compatible previous image or revert the change through the same checked branch process. Preserve PostgreSQL and stable keys. Back up all tables before incompatible changes and test restores on an isolated database. Rolling back application code does not reverse a migration.
+
+**Migration 004.** [Startup migration](server/hosted.ts) uses a transaction and PostgreSQL advisory lock. It inserts missing `sample-1` through `sample-5` by ID with conflict protection and records `004_banner_samples` once. The primary match, existing fixtures and user data are preserved. Each completed rotating sample is compressed into `sample_blocks` before its board resets. Earlier `sample_archive` rows remain readable. Monitor database size, worker latency and replay volume. Compression limits growth but never makes storage unlimited.
 
 ## Verification
 
-| Command | Purpose |
+| Command or check | What it exercises |
 |---|---|
-| `npm run lint` and `npm run build` | Type checking, formatting, production client and offline cache |
-| `npm test` | Rules, contracts, race handling, replay, role checks, restart and refusal cases. The cluster test skips without test services. |
-| `npm run cluster` | Starts temporary local PostgreSQL and Redis on 55128 and 56380, runs two Fastify instances, verifies cross-node fan-out, shared limits and automatic failover, then stops the services. Requires initdb, pg_ctl, redis-server and openssl on PATH. |
-| `npm run browser` | Isolated headless Google Chrome journey, desktop and 360 px, account, chat, predictions, Q&A, offline reload and reconnect. Screenshots in `.data/`. |
-| `npm run browser:sync` | Inject an old cache, a constrained network and a blocked socket. Verify fallback images and score consistency |
-| `npm run browser:fans` | Two Chrome contexts for published match picks, AI forecast, chat, Q&A, team selection, named dismissal and points |
-| `npm run review -- --check` | Verify the isolated test logins without printing passwords |
-| `npm run ai:smoke` | Real local inference for questions, commentary, summary and moderation examples |
-| `npm run loadtest -- http://127.0.0.1:3000` | 50 clients, 10 reconnects, clock correction using /api/time and separate replay counting. A second base URL splits clients across hosts. |
+| `npm run lint` · `npm run build` | TypeScript, formatting, production bundle and offline shell |
+| `npm test` | Scoring, API, authorization, replay, archived ranges, moderation, predictions and restarts. The two-node test skips without test services. |
+| `npm run cluster` | Temporary PostgreSQL and Redis, cross-instance sockets, shared limits and failover. Requires `initdb`, `pg_ctl`, `redis-server` and OpenSSL. |
+| `npm run browser:motion` · `npm run browser:sync` | Real Chrome with controlled deliveries, seven viewport sizes, constrained connections, stale caches, offline replay and event previews |
+| `npm run browser:upgrade` · `npm run browser:platform` | Match creation, role filters, banners, scoring, corrections, analytics and access |
+| `npm run browser:fans` · `npm run browser` | Published-match fan interaction and the main demo journey. Browser commands require Google Chrome and a built client. |
+| `npm run ai:smoke` · `npm run review -- --check` | Local inference and isolated review credentials |
+| `node test/release.mjs https://kricbuzz-sport.hostless.app` | From a checkout matching the release, compare the source fingerprint, check health and confirm advancing scores. |
+| `npm run loadtest -- https://kricbuzz-sport.hostless.app` | 50 connections, ten reconnects, timing relative to the server clock, misses, duplicates, gaps and ordering. Run only against an authorized environment. |
 
-Additional commands include `npm run browser:platform`, `npm run browser:motion`, `npm run load:local` and `npm run lighthouse`. Lighthouse uses npx to download its pinned CLI on first use. These commands use temporary local servers and stop them automatically. `npm run gemini:smoke` is an optional external check that requires a private key.
+### Release evidence
 
-See [verification results](docs/reports/README.md) for the latest local measurements and outstanding device and deployment checks.
+[Build and cloud image checks](https://github.com/Shivansh2985/Accio_Hackathon/actions/runs/52083742236) · [Public WebSocket check](https://github.com/Shivansh2985/Accio_Hackathon/actions/runs/52084179875) · [Release source](https://github.com/Shivansh2985/Accio_Hackathon/commit/ebbe2f87a7b002b9231e453d5e0c6e92a92396ab)
 
-## Hosting
+The PostgreSQL and Redis suite passed all 25 tests. A dedicated archive case checked 602 deliveries across legacy rows, compressed loops and the current board. Chrome verified the main demo and a scorer-published match, including a six, a dismissal, adaptive effects, disabled motion and replay. The compact container test checks the five additional fixtures, three progressing simulations and persistence after restart.
 
-Use a long-running WebSocket-capable Node host. Build with the commands above, keep model files available at runtime, and persist `.data` for single-node use. For two instances, give both the same external PostgreSQL database, dedicated Redis, JWT secret, VAPID keys and simulation interval. Use distinct ports behind a TLS proxy forwarding WebSocket upgrades with idle timeouts above the heartbeat. The row lock and last-tick condition allow only one instance to bowl per interval. A surviving instance automatically takes the next tick. Configure trusted proxy IP handling before exposing IP-based auth and ask limits through a shared reverse proxy.
+The public release passed the 50-client check with ten reconnects, zero missed, duplicate or out-of-order deliveries, maximum observed live delay below one second and no measured ball gap over three seconds. [The test assertions](test/load.ts) distinguish replay from live timing. In a separate desktop check, all four cards advanced without a reload. A guest request to analytics returned 401, an authenticated admin received 200 and the fan view answered a top-scorer question.
 
-Public hosting and internet fan-out have been exercised. Long-duration load and 100,000 concurrent fans remain untested. Use HTTPS for Web Push, service workers and microphone access outside localhost. Re-run the load test against the actual hosted URL. No external deployment is required for the local demo.
+**Live replay audit** · The migration marker appeared once. After 54 completed sample loops, the three compressed archives held 10,235 deliveries. HTTP and WebSocket replay returned the same ordered sequence across each of these loop changes.
 
-See [asset provenance](docs/assets.md) for the stadium artwork.
+| Match | Verified sequence range | First delivery of current loop at check time |
+|---|---|---|
+| Mumbai vs Pune | 3473–3524 | 3480 |
+| Delhi vs Jaipur | 3370–3575 | 3377 |
+| Chennai vs Kolkata | 3374–3605 | 3381 |
 
-## Live viewing and adaptive motion
+The one-second delivery budget is network-dependent. Previous remote tests exceeded it on some routes. A passing runner measures one path over a short interval. Long-duration uptime, physical-device wicket push and microphone recognition still require observation on the target devices.
 
-The score, current players and latest delivery stay together above the tabs. Select the player strip for the detailed batting and bowling figures. Earlier commentary scrolls independently. Scrolling away from the top holds the visible entries in place, including across late commentary replacements. The new-ball count and Jump to latest button return you to the live end.
+## Data and artwork
 
-The client requests the latest 24 balls on startup using `/centre?limit=24`. Older pages use the optional exclusive `before` cursor alongside `since` on `/balls`. The original endpoints keep their previous defaults. All four small banner previews are cached for slow and offline viewing. Full images remain outside the shell cache. Score and commentary render from the ball message as soon as it arrives. AI replacements do not trigger celebrations.
-
-Motion starts after WebSocket replay finishes. Save Data, 3G or slower, reported RTT of 400 ms or more, downlink below 1.5 Mbps, reduced-motion preferences, hidden tabs and offline states suppress effects. The browser also monitors socket handshake time, delayed deliveries and message bursts. These timing checks cover browsers without network hints. Event labels remain visible when effects are disabled. The simulation records batting milestones and per-bowler wicket streaks as part of the score update.
-
-Run `npm run browser:motion` after building to exercise a controlled match in headless Chrome. It uses an isolated in-memory database, network hints, reduced motion, offline replay, fixed match outcomes and seven viewport sizes. The test shuts down its temporary server on completion.
+The [editable starter library](server/squads.ts) contains ten teams and 150 role assignments. It uses an [ICC T20I ranking snapshot](https://www.icc-cricket.com/media-releases/india-and-australia-retain-top-positions-in-men-s-and-women-s-t20i-team-rankings-after-annual-update), [tournament squads](https://www.icc-cricket.com/tournaments/mens-t20-world-cup-2026/news/all-the-squads-for-icc-men-s-t20-world-cup-2026) and the [Bangladesh announcement](https://www.icc-cricket.com/tournaments/mens-t20-world-cup-2026/news/bangladesh-announce-squad-for-t20-world-cup-2026). Confirm eligibility, roles and the match-day XI before scoring. [Floodlights](web/public/stadium.jpg) and the [banner library](web/public/banners) are generated artwork served locally, with the score and text rendered by the app.
