@@ -484,6 +484,14 @@ html:not([data-scenery='on']) .matchScore[data-banner='sunset'] {
 .effectsControl svg {
   color: var(--lime);
 }
+.matchScore .eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.matchScore .state {
+  flex-shrink: 0;
+}
 .matchCup {
   overflow: hidden;
   text-overflow: ellipsis;

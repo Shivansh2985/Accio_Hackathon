@@ -438,8 +438,11 @@ export default function Hosted({
             <b className={'state ' + (online ? b.status : '')}>
               {online ? b.status : 'Offline · saved'}
             </b>
-            {c.format} {fixture.sample ? '· Demo' : ''} ·{' '}
-            {online ? c.tournament : new Date(fixture.updated).toLocaleString()}
+            <span className="matchCup">
+              {c.format} {fixture.sample ? '· Demo' : ''} ·{' '}
+              {online ? c.tournament : new Date(fixture.updated).toLocaleString()}
+            </span>
+            {online && <EffectSettings />}
           </div>
           {c.teams.map((t, i) => (
             <div className="fixtureRow" key={t.code}>
